@@ -1825,7 +1825,7 @@ export const QuotesModule: React.FC = () => {
               </div>
 
               {/* Lista de Servicios Disponibles */}
-              <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1 max-h-[60vh]">
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1 max-h-[60dvh]">
                 {services.length === 0 ? (
                   <div className="p-8 text-center text-slate-400">
                     <Package className="w-10 h-10 mx-auto opacity-40 mb-2" />

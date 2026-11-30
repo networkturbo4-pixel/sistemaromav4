@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { ensureFabricLoaded, ensureJsPdfLoaded } from '../../../../utils/externalScripts';
 import {
   ArrowLeft,
   Undo2,
@@ -408,13 +409,19 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
     };
   }, [loadWhiteboard]);
 
-  // Inicializar Fabric Canvas de forma segura y robusta
-  const initFabricCanvas = (initialContent?: string) => {
-    const fabric = (window as any).fabric;
+  // Inicializar Fabric Canvas de forma segura y robusta (con carga diferida bajo demanda)
+  const initFabricCanvas = async (initialContent?: string) => {
+    let fabric = (window as any).fabric;
     if (!fabric) {
-      setTimeout(() => initFabricCanvas(initialContent), 150);
-      return;
+      try {
+        fabric = await ensureFabricLoaded();
+      } catch (err) {
+        console.error('Error cargando Fabric.js:', err);
+        toast('error', 'No se pudo cargar el motor de pizarras (Fabric.js)');
+        return;
+      }
     }
+    if (!fabric) return;
 
     const container = containerRef.current;
     if (!container) {
@@ -1746,7 +1753,7 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
   };
 
   // Exportar Canvas
-  const handleExport = (type: 'png' | 'jpeg' | 'pdf' | 'json') => {
+  const handleExport = async (type: 'png' | 'jpeg' | 'pdf' | 'json') => {
     const canvas = fabricCanvasRef.current;
     if (!canvas) return;
     setShowExportDropdown(false);
@@ -1762,7 +1769,15 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
       a.click();
       toast('success', `Exportado como ${type.toUpperCase()}`);
     } else if (type === 'pdf') {
-      const jsPDF = (window as any).jspdf?.jsPDF || (window as any).jsPDF;
+      let jsPDF = (window as any).jspdf?.jsPDF || (window as any).jsPDF;
+      if (!jsPDF) {
+        try {
+          jsPDF = await ensureJsPdfLoaded();
+        } catch {
+          toast('error', 'No se pudo cargar la biblioteca jsPDF');
+          return;
+        }
+      }
       if (!jsPDF) {
         toast('error', 'Biblioteca jsPDF no disponible');
         return;

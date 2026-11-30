@@ -821,16 +821,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[8vh] sm:pt-[12vh] px-3 sm:px-4 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[6dvh] sm:pt-[10dvh] px-3 sm:px-4 bg-slate-950/55 backdrop-blur-md animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl sm:rounded-3xl border shadow-2xl flex flex-col overflow-hidden transition-colors duration-200 animate-in zoom-in-95 duration-150"
+        className="w-full max-w-2xl max-h-[84dvh] rounded-2xl roma-modal-surface flex flex-col overflow-hidden transition-colors duration-200 animate-scaleUp"
         style={{
-          backgroundColor: 'var(--app-surface)',
-          borderColor: 'var(--app-border)',
           color: 'var(--app-text)',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.5)',
         }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
@@ -840,14 +837,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           className="flex items-center px-4 sm:px-5 py-3.5 border-b gap-3 shrink-0"
           style={{ borderColor: 'var(--app-border)' }}
         >
-          <Search className="w-5 h-5 text-indigo-500 shrink-0" />
+          <Search className="w-[18px] h-[18px] text-indigo-500 shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Busca un cliente, cotización, nota de pago, orden o comando..."
-            className="w-full bg-transparent text-sm sm:text-base font-bold outline-none placeholder:text-slate-400 placeholder:font-normal"
+            className="w-full bg-transparent text-sm sm:text-[15px] font-medium tracking-tight outline-none placeholder:text-slate-400 placeholder:font-normal"
             style={{ color: 'var(--app-text)' }}
           />
           {query ? (

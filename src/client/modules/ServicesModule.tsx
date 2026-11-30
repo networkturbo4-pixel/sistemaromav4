@@ -1245,10 +1245,10 @@ export const ServicesModule: React.FC<ServicesModuleProps> = ({ onNavigate }) =>
         )}
       </div>
 
-      {/* Grid de Cards de Servicios */}
+      {/* Grid de Cards de Servicios (Regla Global: 4 cols laptop) */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => (
+        <div className="roma-grid-cards gap-4 sm:gap-5">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <div
               key={i}
               className="h-80 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-500/5 animate-pulse"
@@ -1280,7 +1280,7 @@ export const ServicesModule: React.FC<ServicesModuleProps> = ({ onNavigate }) =>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
+        <div className="roma-grid-cards gap-4 sm:gap-5">
           {filteredServices.map((service) => {
             const category = categories.find((c) => c.id === service.categoryId);
             const badgeColor = category?.badgeColor || '#6366f1';

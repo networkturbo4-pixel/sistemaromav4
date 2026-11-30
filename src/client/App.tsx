@@ -35,16 +35,18 @@ const PublicBrandGuidelineView = lazy(() => import('./components/PublicBrandGuid
 const PublicSoftwareProjectView = lazy(() => import('./components/PublicSoftwareProjectView').then((m) => ({ default: m.PublicSoftwareProjectView })));
 
 const RouteFallback: React.FC = () => (
-  <div className="min-h-dvh tenant-bg tenant-text flex flex-col items-center justify-center gap-3">
-    <div className="w-10 h-10 rounded-2xl tenant-btn-primary animate-pulse flex items-center justify-center font-extrabold text-white text-lg shadow-lg">
+  <div className="min-h-dvh tenant-bg tenant-text flex flex-col items-center justify-center gap-3.5 px-6">
+    <div className="w-11 h-11 rounded-xl tenant-btn-primary flex items-center justify-center font-bold text-white text-lg shadow-sm tracking-tight">
       R
     </div>
-    <p className="text-xs font-semibold tenant-muted">Cargando módulo...</p>
+    <div className="w-28 h-[3px] rounded-full bg-slate-500/15 overflow-hidden relative">
+      <div className="roma-boot-indeterminate h-full w-1/2 rounded-full" />
+    </div>
   </div>
 );
 
 const MainRouter: React.FC = () => {
-  const { user, role, isLoading, can, logout, attendanceCheck, setAttendanceCheck } = useApp();
+  const { user, role, tenant, resolvedTheme, isLoading, can, logout, attendanceCheck, setAttendanceCheck } = useApp();
 
   // 1. Detección de enlace público de catálogo de servicios
   const [isPublicCatalog] = useState<boolean>(() => {
@@ -422,13 +424,29 @@ const MainRouter: React.FC = () => {
   }
 
   if (isLoading) {
+    const bootLogo =
+      resolvedTheme === 'dark'
+        ? tenant?.customization?.logoDarkUrl || tenant?.customization?.logoLightUrl
+        : tenant?.customization?.logoLightUrl || tenant?.customization?.logoDarkUrl;
+    const brandName = tenant?.companyInfo?.commercialName || tenant?.name || 'ROMA';
     return (
-      <div className="min-h-dvh tenant-bg tenant-text flex flex-col items-center justify-center gap-3">
-        <div className="w-12 h-12 rounded-2xl tenant-btn-primary animate-pulse flex items-center justify-center font-extrabold text-white text-xl shadow-xl">
-          R
+      <div className="min-h-dvh tenant-bg tenant-text flex flex-col items-center justify-center gap-4 px-6">
+        {bootLogo ? (
+          <img
+            src={bootLogo}
+            alt={brandName}
+            className="h-11 max-w-[180px] object-contain"
+          />
+        ) : (
+          <div className="w-11 h-11 rounded-xl tenant-btn-primary flex items-center justify-center font-bold text-white text-lg shadow-sm tracking-tight">
+            {brandName.charAt(0).toUpperCase()}
+          </div>
+        )}
+        <div className="w-28 h-[3px] rounded-full bg-slate-500/15 overflow-hidden relative">
+          <div className="roma-boot-indeterminate h-full w-1/2 rounded-full" />
         </div>
-        <p className="text-xs font-bold tenant-muted tracking-wider uppercase">
-          Cargando entorno SaaS Multitenant...
+        <p className="text-[12px] font-medium tenant-muted tracking-tight">
+          Preparando espacio de trabajo...
         </p>
       </div>
     );

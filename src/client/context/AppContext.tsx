@@ -206,12 +206,33 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
 }) => {
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const remainingMsRef = useRef<number>(item.duration ?? 3800);
+  const timerStartRef = useRef<number>(Date.now());
+
+  // Pausa el autocierre al pasar el cursor o enfocar un control dentro del toast
+  useEffect(() => {
+    const duration = item.duration ?? 3800;
+    if (duration <= 0 || isPaused) return;
+
+    timerStartRef.current = Date.now();
+    const timer = window.setTimeout(() => {
+      onDismiss();
+    }, Math.max(250, remainingMsRef.current));
+
+    return () => {
+      window.clearTimeout(timer);
+      const elapsed = Date.now() - timerStartRef.current;
+      remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed);
+    };
+  }, [isPaused, item.duration, onDismiss]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
       touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       setIsDragging(true);
+      setIsPaused(true);
     }
   };
 
@@ -221,7 +242,6 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
     const currentY = e.touches[0].clientY;
     const dx = currentX - touchStartRef.current.x;
     const dy = currentY - touchStartRef.current.y;
-    // Gesto Swipe: deslizar a la derecha o hacia arriba
     setDragOffset({
       x: Math.max(0, dx),
       y: Math.min(0, dy),
@@ -234,6 +254,7 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
     }
     setDragOffset({ x: 0, y: 0 });
     setIsDragging(false);
+    setIsPaused(false);
     touchStartRef.current = null;
   };
 
@@ -312,12 +333,16 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
     return (
       <div
         style={stackStyle}
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+        onFocus={() => setIsPaused(true)}
+        onBlur={() => setIsPaused(false)}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         className={`pointer-events-auto select-none relative w-full max-w-md bg-black/95 text-white ring-1 ring-white/15 border border-white/10 backdrop-blur-3xl transition-all duration-300 ${
           hasActions
-            ? 'rounded-[26px] p-3.5 sm:p-4'
+            ? 'rounded-[24px] p-3.5 sm:p-4'
             : 'rounded-full px-4 py-2.5 sm:px-5 sm:py-3'
         } ${islandTheme.glowColor} ${priorityRing} ${islandAnimationClass}`}
       >
@@ -449,60 +474,102 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
     );
   }
 
-  const icon =
+  const iconBadge =
     item.type === 'success' ? (
-      <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+      <div className="w-7 h-7 rounded-lg bg-emerald-500/12 text-emerald-500 ring-1 ring-emerald-500/20 flex items-center justify-center shrink-0">
+        <CheckCircle2 className="w-4 h-4" />
+      </div>
     ) : item.type === 'error' ? (
-      <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
+      <div className="w-7 h-7 rounded-lg bg-rose-500/12 text-rose-500 ring-1 ring-rose-500/20 flex items-center justify-center shrink-0">
+        <XCircle className="w-4 h-4" />
+      </div>
     ) : item.type === 'warning' ? (
-      <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+      <div className="w-7 h-7 rounded-lg bg-amber-500/12 text-amber-500 ring-1 ring-amber-500/20 flex items-center justify-center shrink-0">
+        <AlertTriangle className="w-4 h-4" />
+      </div>
     ) : (
-      <Info className="w-5 h-5 text-sky-400 shrink-0" />
+      <div className="w-7 h-7 rounded-lg bg-sky-500/12 text-sky-500 ring-1 ring-sky-500/20 flex items-center justify-center shrink-0">
+        <Info className="w-4 h-4" />
+      </div>
     );
+
+  const progressColor =
+    item.type === 'success'
+      ? 'bg-emerald-500/70'
+      : item.type === 'error'
+      ? 'bg-rose-500/75'
+      : item.type === 'warning'
+      ? 'bg-amber-500/75'
+      : 'bg-sky-500/70';
 
   let variantClass = '';
   if (styleVariant === 'glass') {
     variantClass =
-      'backdrop-blur-xl bg-slate-900/90 text-white border border-white/15 rounded-2xl shadow-2xl p-3.5';
+      'backdrop-blur-2xl bg-slate-950/88 text-white border border-white/12 rounded-2xl p-3.5';
   } else if (styleVariant === 'minimal') {
     variantClass =
-      'tenant-surface tenant-text border-l-4 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg p-3.5';
+      'tenant-surface-elevated tenant-text border tenant-border-strong rounded-2xl p-3.5';
   } else if (styleVariant === 'solid') {
     variantClass =
       item.type === 'error'
-        ? 'bg-rose-600 text-white rounded-xl shadow-xl p-3.5 font-medium'
-        : 'tenant-btn-primary text-white rounded-xl shadow-xl p-3.5 font-medium';
+        ? 'bg-rose-600 text-white border border-rose-400/25 rounded-2xl p-3.5 font-medium'
+        : 'tenant-btn-primary text-white border border-white/15 rounded-2xl p-3.5 font-medium';
   } else {
     variantClass =
-      'backdrop-blur-md bg-slate-950/95 text-white border border-purple-500/40 rounded-3xl shadow-2xl p-3';
+      'backdrop-blur-xl bg-slate-950/94 text-white border border-white/12 rounded-2xl p-3.5';
   }
+
+  const showProgress = (item.duration ?? 3800) > 0 && !isStackedLayer;
 
   return (
     <div
       style={{
         ...stackStyle,
-        ...(styleVariant === 'minimal' ? { borderLeftColor: 'var(--app-primary)' } : {}),
+        boxShadow: 'var(--app-shadow-toast)',
+        ...({ '--toast-duration': `${item.duration ?? 3800}ms` } as React.CSSProperties),
       }}
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocus={() => setIsPaused(true)}
+      onBlur={() => setIsPaused(false)}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`pointer-events-auto select-none transition-all duration-200 relative ${variantClass} ${priorityRing}`}
+      className={`group/toast pointer-events-auto select-none transition-all duration-200 relative overflow-hidden animate-fadeIn ${variantClass} ${priorityRing}`}
     >
       <div className="flex items-start gap-3">
-        <div className="mt-0.5">{icon}</div>
+        <div className="mt-0.5">
+          {styleVariant === 'solid' ? (
+            <div className="w-7 h-7 rounded-lg bg-white/15 text-white flex items-center justify-center shrink-0">
+              {item.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4" />
+              ) : item.type === 'error' ? (
+                <XCircle className="w-4 h-4" />
+              ) : item.type === 'warning' ? (
+                <AlertTriangle className="w-4 h-4" />
+              ) : (
+                <Info className="w-4 h-4" />
+              )}
+            </div>
+          ) : (
+            iconBadge
+          )}
+        </div>
 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 mb-0.5">
             {item.title && (
-              <span className="text-xs font-bold leading-tight line-clamp-1">{item.title}</span>
+              <span className="text-[13px] font-semibold tracking-tight leading-tight line-clamp-1">
+                {item.title}
+              </span>
             )}
             {item.priority === 'critical' && (
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-rose-500 text-white tracking-wider">
+              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase bg-rose-500 text-white tracking-wider">
                 Crítico
               </span>
             )}
             {item.priority === 'urgent' && (
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase bg-amber-500 text-white tracking-wider">
+              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase bg-amber-500 text-white tracking-wider">
                 Urgente
               </span>
             )}
@@ -510,7 +577,7 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
               <button
                 type="button"
                 onClick={onToggleExpand}
-                className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center gap-1 cursor-pointer transition shadow-2xs"
+                className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-500/15 hover:bg-slate-500/25 flex items-center gap-1 cursor-pointer transition"
                 title="Desplegar todas las alertas agrupadas"
               >
                 <Layers className="w-3 h-3" />
@@ -520,11 +587,11 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
             )}
           </div>
 
-          <p className="text-sm leading-snug">{item.message}</p>
+          <p className="text-[13.5px] leading-snug">{item.message}</p>
 
           {/* Botones de Acción Rápida (Quick Actions) */}
           {item.actions && item.actions.length > 0 && (
-            <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-white/10 dark:border-white/10 flex-wrap">
+            <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-current/10 flex-wrap">
               {item.actions.map((act, i) => (
                 <button
                   key={i}
@@ -534,12 +601,12 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
                     act.onClick();
                     onDismiss();
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition active:scale-[0.98] cursor-pointer ${
                     act.variant === 'primary'
-                      ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs'
+                      ? 'tenant-btn-primary'
                       : act.variant === 'danger'
-                      ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-xs'
-                      : 'bg-white/15 hover:bg-white/25 text-white'
+                      ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                      : 'bg-slate-500/15 hover:bg-slate-500/25'
                   }`}
                 >
                   {act.label}
@@ -552,12 +619,22 @@ const InteractiveToastCard: React.FC<InteractiveToastCardProps> = ({
         <button
           type="button"
           onClick={onDismiss}
-          className="opacity-60 hover:opacity-100 p-1 transition cursor-pointer shrink-0 -mr-1 -mt-1"
+          className="w-7 h-7 rounded-lg opacity-60 hover:opacity-100 hover:bg-slate-500/15 flex items-center justify-center transition cursor-pointer shrink-0 -mr-1 -mt-0.5 tenant-ring"
           aria-label="Cerrar notificación"
         >
-          <X className="w-4 h-4" />
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {showProgress && (
+        <div className="absolute inset-x-0 bottom-0 h-[2px] bg-current/8 overflow-hidden">
+          <div
+            className={`h-full w-full roma-toast-progress ${
+              styleVariant === 'solid' ? 'bg-white/60' : progressColor
+            }`}
+          />
+        </div>
+      )}
     </div>
   );
 };
@@ -571,12 +648,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [user, setUser] = useState<User | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [attendanceCheck, setAttendanceCheck] = useState<any | null>(null);
-  const [tenant, setTenant] = useState<Tenant>(FALLBACK_TENANT);
+  const [tenant, setTenant] = useState<Tenant>(() => {
+    try {
+      const cached = localStorage.getItem('roma_cached_tenant_branding');
+      if (cached) {
+        const parsed = JSON.parse(cached) as Tenant;
+        if (parsed && parsed.customization && parsed.companyInfo) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return FALLBACK_TENANT;
+  });
   const [engineInfo, setEngineInfo] = useState({
     engine: 'PostgreSQL Ready',
     isPostgresConnected: false,
   });
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  // Si no hay token y ya tenemos branding en caché, no bloquear la pantalla inicial con un spinner
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    try {
+      const hasToken = Boolean(localStorage.getItem('roma_saas_token'));
+      if (hasToken) return true;
+      return !localStorage.getItem('roma_cached_tenant_branding');
+    } catch {
+      return true;
+    }
+  });
 
   // Gestión de Tema (Light / Dark / System) siguiendo modern-web-guidance
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
@@ -812,6 +909,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Sistema de Toasts Configurables e Interactivos (Swipe, Pila 3D, Prioridades, Audio)
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [isStackExpanded, setIsStackExpanded] = useState<boolean>(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
 
   const toast = useCallback(
     (
@@ -848,6 +946,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const activeAudioTheme = soundTheme || tenant.customization.toastAudioTheme || 'chime';
       playNotificationSound(activeAudioTheme);
 
+      // Anuncio accesible con ariaNotify() o fallback en región aria-live
+      const announcement = `${title ? `${title}. ` : ''}${message}${
+        actions && actions.length > 0 ? '. Acciones disponibles.' : ''
+      }`;
+      try {
+        if (typeof (document as any).ariaNotify === 'function') {
+          (document as any).ariaNotify(announcement);
+        } else {
+          setLiveAnnouncement(announcement);
+        }
+      } catch {}
+
       setToasts((prev) => [
         {
           id,
@@ -862,17 +972,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         ...prev,
       ]);
-
-      if (duration > 0) {
-        setTimeout(() => {
-          setToasts((prev) => prev.filter((t) => t.id !== id));
-        }, duration);
-      }
     },
     [tenant.customization.toastAudioTheme]
   );
 
-  // Sistema de Modal de Confirmación Nativo (<dialog closedby="any"> + fallback)
+  // Sistema de Modal de Confirmación Nativo (<dialog closedby="any"> + fallback pointerdown/pointerup)
   const confirmDialogRef = useRef<HTMLDialogElement | null>(null);
   const confirmResolverRef = useRef<((accepted: boolean) => void) | null>(null);
   const [confirmState, setConfirmState] = useState<ConfirmDialogOptions>({
@@ -880,12 +984,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     message: '¿Estás seguro de continuar?',
   });
 
-  // Fallback obligatorio de light-dismiss para navegadores sin soporte nativo de closedBy
+  // Fallback de light-dismiss con pointerdown + pointerup fuera del bounding box para navegadores sin closedBy
   useEffect(() => {
     const dialog = confirmDialogRef.current;
     if (!dialog) return;
 
     const handleClose = () => {
+      dialog.returnValue = '';
       if (confirmResolverRef.current) {
         confirmResolverRef.current(false);
         confirmResolverRef.current = null;
@@ -893,27 +998,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     dialog.addEventListener('close', handleClose);
 
-    let handleBackdropClick: ((event: MouseEvent) => void) | null = null;
+    let handlePointerDown: ((event: PointerEvent) => void) | null = null;
+    let handlePointerUp: ((event: PointerEvent) => void) | null = null;
     if (!('closedBy' in HTMLDialogElement.prototype)) {
-      handleBackdropClick = (event: MouseEvent) => {
-        if (event.target !== dialog) return;
+      let pressedOutside = false;
+      const isOutside = (event: PointerEvent) => {
         const rect = dialog.getBoundingClientRect();
-        const isDialogContent =
-          rect.top <= event.clientY &&
-          event.clientY <= rect.top + rect.height &&
-          rect.left <= event.clientX &&
-          event.clientX <= rect.left + rect.width;
-        if (isDialogContent) return;
-        dialog.close();
+        return (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        );
       };
-      dialog.addEventListener('click', handleBackdropClick);
+      handlePointerDown = (event: PointerEvent) => {
+        pressedOutside = isOutside(event);
+      };
+      handlePointerUp = (event: PointerEvent) => {
+        if (pressedOutside && isOutside(event)) {
+          dialog.close();
+        }
+        pressedOutside = false;
+      };
+      dialog.addEventListener('pointerdown', handlePointerDown);
+      dialog.addEventListener('pointerup', handlePointerUp);
     }
 
     return () => {
       dialog.removeEventListener('close', handleClose);
-      if (handleBackdropClick) {
-        dialog.removeEventListener('click', handleBackdropClick);
-      }
+      if (handlePointerDown) dialog.removeEventListener('pointerdown', handlePointerDown);
+      if (handlePointerUp) dialog.removeEventListener('pointerup', handlePointerUp);
     };
   }, []);
 
@@ -958,28 +1072,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshSession = useCallback(
     async (options?: { silent?: boolean }) => {
-      if (!options?.silent) {
+      const hasCachedBranding = (() => {
+        try {
+          return Boolean(localStorage.getItem('roma_cached_tenant_branding'));
+        } catch {
+          return false;
+        }
+      })();
+
+      if (!options?.silent && (token || !hasCachedBranding)) {
         setIsLoading(true);
       }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+
       try {
         const urlParams = new URLSearchParams(window.location.search);
         const tenantParam = urlParams.get('tenant') || undefined;
 
         if (!token) {
           const pub = await fetch(
-            `/api/public/tenant-branding${tenantParam ? `?tenant=${tenantParam}` : ''}`
+            `/api/public/tenant-branding${tenantParam ? `?tenant=${tenantParam}` : ''}`,
+            { signal: controller.signal }
           ).then((r) => r.json());
-          if (pub?.tenant) setTenant(pub.tenant);
+          if (pub?.tenant) {
+            setTenant(pub.tenant);
+            try {
+              localStorage.setItem('roma_cached_tenant_branding', JSON.stringify(pub.tenant));
+            } catch {}
+          }
           if (pub?.engineInfo) setEngineInfo(pub.engineInfo);
           setUser(null);
           setRole(null);
           return;
         }
 
-        const data = await apiFetch('/api/auth/me');
+        const data = await apiFetch('/api/auth/me', { signal: controller.signal });
         setUser(data.user);
         setRole(data.role);
         setTenant(data.tenant);
+        if (data.tenant) {
+          try {
+            localStorage.setItem('roma_cached_tenant_branding', JSON.stringify(data.tenant));
+          } catch {}
+        }
         if (data.attendanceCheck) setAttendanceCheck(data.attendanceCheck);
         if (data.engineInfo) setEngineInfo(data.engineInfo);
       } catch {
@@ -989,6 +1126,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setRole(null);
         setAttendanceCheck(null);
       } finally {
+        clearTimeout(timeoutId);
         if (!options?.silent) {
           setIsLoading(false);
         }
@@ -1499,18 +1637,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const getMobile = (p: ToastPosition) => {
       switch (p) {
         case 'top-left':
-          return 'top-4 left-4 items-start';
+          return 'top-[calc(4.25rem+env(safe-area-inset-top,0px))] left-3 items-start';
         case 'top-center':
-          return 'top-4 left-1/2 -translate-x-1/2 items-center';
+          return 'top-[calc(4.25rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 items-center';
         case 'bottom-left':
-          return 'bottom-20 left-4 items-start';
+          return 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] left-3 items-start';
         case 'bottom-center':
-          return 'bottom-20 left-1/2 -translate-x-1/2 items-center';
+          return 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 items-center';
         case 'bottom-right':
-          return 'bottom-20 right-4 items-end';
+          return 'bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] right-3 items-end';
         case 'top-right':
         default:
-          return 'top-4 right-4 items-end';
+          return 'top-[calc(4.25rem+env(safe-area-inset-top,0px))] right-3 items-end';
       }
     };
 
@@ -1609,17 +1747,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     >
       {children}
 
+      {/* Región oculta de respaldo aria-live para lectores de pantalla cuando ariaNotify no existe */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+
       {/* CONTENEDOR GLOBAL DE TOASTS PERSONALIZABLES POR TENANT (SWIPE, PILA 3D, DYNAMIC ISLAND, ACCIONES) */}
       <div
         role="region"
         aria-label="Notificaciones"
-        className={`fixed z-[10050] flex flex-col gap-2.5 pointer-events-none max-w-sm sm:max-w-md w-full px-4 sm:px-0 ${toastPosClass} transition-all duration-300`}
+        className={`fixed z-[10050] flex flex-col gap-2.5 pointer-events-none w-[min(calc(100dvw-1.5rem),24rem)] sm:w-[min(calc(100dvw-2rem),26rem)] ${toastPosClass} transition-all duration-300`}
       >
         {isStackExpanded && toasts.length > 1 && (
-          <div className="pointer-events-auto flex items-center justify-between px-3.5 py-1.5 rounded-full backdrop-blur-md bg-black/85 text-white text-xs font-bold border border-white/15 shadow-xl w-full max-w-xs">
+          <div className="pointer-events-auto flex items-center justify-between px-3.5 py-1.5 rounded-full backdrop-blur-xl bg-slate-950/90 text-white text-xs font-semibold border border-white/12 shadow-lg w-full max-w-xs">
             <span className="flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{toasts.length} alertas en pila</span>
+              <span className="roma-tabular">{toasts.length} alertas en pila</span>
             </span>
             <button
               type="button"
@@ -1654,109 +1797,122 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })}
       </div>
 
-      {/* MODAL DE CONFIRMACIÓN NATIVO (<dialog closedby="any">) PERSONALIZABLE POR TENANT */}
+      {/* MODAL DE CONFIRMACIÓN NATIVO (<dialog closedby="any">) — ESTÉTICA DESIGN.md */}
       <dialog
         ref={confirmDialogRef}
-        closedby="any"
+        {...({ closedby: 'any' } as any)}
         aria-labelledby="confirm-dialog-title"
-        className={`m-auto p-0 border-0 outline-none bg-transparent max-w-md w-[92vw] ${
-          activeModalStyle === 'compact-sheet' ? 'max-w-sm' : 'max-w-md'
+        aria-describedby="confirm-dialog-desc"
+        className={`m-auto p-0 border-0 outline-none bg-transparent w-[min(calc(100dvw-1.5rem),27.5rem)] max-h-[90dvh] ${
+          activeModalStyle === 'compact-sheet' ? 'max-w-[380px]' : 'max-w-[440px]'
         }`}
       >
         <div
           className={`overflow-hidden transition-all ${
             activeModalStyle === 'glass-blur'
-              ? 'backdrop-blur-2xl bg-slate-900/85 text-white border border-white/15 rounded-3xl shadow-2xl p-6'
+              ? 'backdrop-blur-2xl bg-slate-950/90 text-white border border-white/12 rounded-2xl shadow-2xl'
               : activeModalStyle === 'split-banner'
-              ? 'tenant-surface tenant-text border tenant-border rounded-3xl shadow-2xl'
+              ? 'roma-modal-surface tenant-text rounded-2xl'
               : activeModalStyle === 'compact-sheet'
-              ? 'tenant-surface tenant-text border tenant-border rounded-2xl shadow-xl p-5'
-              : 'tenant-surface tenant-text border tenant-border rounded-3xl shadow-2xl p-6 text-center'
+              ? 'roma-modal-surface tenant-text rounded-2xl'
+              : 'roma-modal-surface tenant-text rounded-2xl text-center'
           }`}
         >
           {activeModalStyle === 'split-banner' && (
             <div
-              className={`px-6 py-4 flex items-center gap-3 text-white ${
-                confirmState.danger
-                  ? 'bg-rose-600'
-                  : 'tenant-btn-primary'
+              className={`px-6 py-4 flex items-center gap-3 text-white border-b border-white/10 ${
+                confirmState.danger ? 'bg-rose-600' : 'tenant-btn-primary'
               }`}
             >
-              {confirmState.danger ? (
-                <ShieldAlert className="w-6 h-6 shrink-0" />
-              ) : (
-                <Sparkles className="w-6 h-6 shrink-0" />
-              )}
-              <h3 id="confirm-dialog-title" className="font-bold text-base">
+              <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                {confirmState.danger ? (
+                  <ShieldAlert className="w-5 h-5" />
+                ) : (
+                  <Sparkles className="w-5 h-5" />
+                )}
+              </div>
+              <h1 id="confirm-dialog-title" className="font-semibold text-[16px] tracking-tight text-left">
                 {confirmState.title}
-              </h3>
+              </h1>
             </div>
           )}
 
-          <div className={activeModalStyle === 'split-banner' ? 'p-6' : ''}>
+          <div className={activeModalStyle === 'compact-sheet' ? 'p-5' : 'p-6'}>
             {activeModalStyle !== 'split-banner' && (
               <div
-                className={`flex items-center gap-3 mb-3 ${
+                className={`flex items-center gap-3.5 mb-3 ${
                   activeModalStyle === 'modern-center'
                     ? 'flex-col justify-center'
-                    : 'flex-row'
+                    : 'flex-row text-left'
                 }`}
               >
                 <div
-                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ring-1 ${
                     confirmState.danger
-                      ? 'bg-rose-500/15 text-rose-500'
-                      : 'bg-purple-500/15 text-purple-500'
+                      ? 'bg-rose-500/12 text-rose-500 ring-rose-500/25'
+                      : 'bg-indigo-500/12 text-indigo-500 ring-indigo-500/25'
                   }`}
                 >
                   {confirmState.danger ? (
-                    <ShieldAlert className="w-6 h-6" />
+                    <ShieldAlert className="w-5 h-5" />
                   ) : (
-                    <Sparkles className="w-6 h-6" />
+                    <Sparkles className="w-5 h-5" />
                   )}
                 </div>
-                <h3 id="confirm-dialog-title" className="font-bold text-lg">
+                <h1
+                  id="confirm-dialog-title"
+                  className="font-semibold text-[17px] tracking-tight leading-snug"
+                >
                   {confirmState.title}
-                </h3>
+                </h1>
               </div>
             )}
 
             <p
-              className={`text-sm leading-relaxed mb-6 ${
+              id="confirm-dialog-desc"
+              className={`text-[13.5px] leading-relaxed ${
                 activeModalStyle === 'glass-blur' ? 'text-slate-300' : 'tenant-muted'
               }`}
             >
               {confirmState.message}
             </p>
+          </div>
 
-            <div
-              className={`flex gap-3 ${
-                activeModalStyle === 'modern-center' ? 'justify-center' : 'justify-end'
+          <div
+            className={`px-6 py-3.5 border-t flex items-center gap-2.5 ${
+              activeModalStyle === 'glass-blur'
+                ? 'border-white/10 bg-white/[0.03]'
+                : 'tenant-border bg-slate-500/[0.035]'
+            } ${
+              activeModalStyle === 'modern-center'
+                ? 'justify-center'
+                : 'justify-end'
+            }`}
+          >
+            <button
+              type="button"
+              autoFocus={Boolean(confirmState.danger)}
+              onClick={() => handleConfirmDecision(false)}
+              className={`h-9 px-4 rounded-xl text-[13px] font-semibold border transition active:scale-[0.98] cursor-pointer tenant-ring ${
+                activeModalStyle === 'glass-blur'
+                  ? 'border-white/15 text-slate-200 hover:bg-white/10'
+                  : 'tenant-border tenant-text hover:bg-slate-500/10'
               }`}
             >
-              <button
-                type="button"
-                onClick={() => handleConfirmDecision(false)}
-                className={`px-4 py-2.5 rounded-xl text-sm font-semibold border transition ${
-                  activeModalStyle === 'glass-blur'
-                    ? 'border-white/20 text-white hover:bg-white/10'
-                    : 'tenant-border hover:bg-slate-500/10'
-                }`}
-              >
-                {confirmState.cancelText || 'Cancelar'}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleConfirmDecision(true)}
-                className={`px-5 py-2.5 rounded-xl text-sm font-semibold text-white shadow-lg transition ${
-                  confirmState.danger
-                    ? 'bg-rose-600 hover:bg-rose-500'
-                    : 'tenant-btn-primary'
-                }`}
-              >
-                {confirmState.confirmText || 'Confirmar'}
-              </button>
-            </div>
+              {confirmState.cancelText || 'Cancelar'}
+            </button>
+            <button
+              type="button"
+              autoFocus={!confirmState.danger}
+              onClick={() => handleConfirmDecision(true)}
+              className={`h-9 px-4 rounded-xl text-[13px] font-semibold text-white transition active:scale-[0.98] cursor-pointer tenant-ring ${
+                confirmState.danger
+                  ? 'bg-rose-600 hover:bg-rose-500 shadow-xs'
+                  : 'tenant-btn-primary'
+              }`}
+            >
+              {confirmState.confirmText || 'Confirmar'}
+            </button>
           </div>
         </div>
       </dialog>

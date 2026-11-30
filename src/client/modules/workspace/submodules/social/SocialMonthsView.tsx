@@ -131,7 +131,7 @@ export const SocialMonthsView: React.FC<SocialMonthsViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5 sm:gap-6">
+        <div className="roma-grid-cards gap-4 sm:gap-5">
           {projectMonths.map((m) => {
             const stats = getMonthStats(m);
             const nameParts = m.name.split(' ');
@@ -141,107 +141,104 @@ export const SocialMonthsView: React.FC<SocialMonthsViewProps> = ({
             return (
               <div
                 key={m.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-xs flex flex-col justify-between hover:shadow-md transition"
+                className="roma-card roma-card-cq p-5 flex flex-col justify-between hover:border-indigo-500/35 transition-colors"
               >
                 <div>
-                  {/* Cabecera del Card: Nombre + Countdown */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-xl font-black text-slate-900 dark:text-white leading-tight">
-                        {titleFirst}
+                  {/* Cabecera del Card: Nombre + Countdown (con wrap seguro) */}
+                  <div className="flex items-start justify-between gap-2.5 flex-wrap">
+                    <div className="min-w-0">
+                      <h3 className="text-[19px] font-bold tracking-tight tenant-text leading-tight">
+                        {titleFirst} <span className="font-semibold opacity-85">{titleRest}</span>
                       </h3>
-                      <span className="text-xl font-black text-slate-900 dark:text-white leading-tight block">
-                        {titleRest}
-                      </span>
                     </div>
 
                     {/* Pill de cuenta regresiva con reloj de arena */}
-                    <div className="bg-sky-50 dark:bg-sky-950/50 border border-sky-200/60 dark:border-sky-800/60 rounded-full px-2.5 py-1 flex items-center gap-1.5 text-sky-600 dark:text-sky-400 font-extrabold text-[11px] shrink-0">
+                    <div className="bg-sky-500/10 border border-sky-500/20 rounded-full px-2.5 py-1 flex items-center gap-1.5 text-sky-600 dark:text-sky-400 font-semibold text-[11px] shrink-0 roma-tabular">
                       <Hourglass className="w-3.5 h-3.5 shrink-0" />
                       <span className="tracking-tight font-mono">{calculateCountdown(m.endDate, currentTime)}</span>
                     </div>
                   </div>
 
                   {/* Fila 1: Estadísticas (Publicaciones & Comentarios) */}
-                  <div className="grid grid-cols-2 gap-2.5 mt-4">
+                  <div className="roma-kpi-pair mt-4">
                     {/* Publicaciones */}
-                    <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 p-2.5 sm:p-3 flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <div className="rounded-xl border tenant-border bg-slate-500/[0.03] p-2.5 sm:p-3 flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-blue-500/12 text-blue-600 dark:text-blue-400 ring-1 ring-blue-500/20 flex items-center justify-center shrink-0">
                         <Newspaper className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-lg font-black text-slate-900 dark:text-white leading-none">
+                        <div className="text-lg font-bold roma-tabular tenant-text leading-none">
                           {stats.totalPosts}
                         </div>
-                        <div className="text-[8.5px] font-bold text-slate-400 uppercase tracking-wider mt-1 truncate">
-                          PUBLICACIONES
+                        <div className="text-[9.5px] font-semibold tenant-muted uppercase tracking-wider mt-1 truncate">
+                          Publicaciones
                         </div>
                       </div>
                     </div>
 
                     {/* Comentarios */}
-                    <div className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 p-2.5 sm:p-3 flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                    <div className="rounded-xl border tenant-border bg-slate-500/[0.03] p-2.5 sm:p-3 flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-purple-500/12 text-purple-600 dark:text-purple-400 ring-1 ring-purple-500/20 flex items-center justify-center shrink-0">
                         <MessageSquare className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-lg font-black text-slate-900 dark:text-white leading-none">
+                        <div className="text-lg font-bold roma-tabular tenant-text leading-none">
                           {stats.comments}
                         </div>
-                        <div className="text-[8.5px] font-bold text-slate-400 uppercase tracking-wider mt-1 truncate">
-                          COMENTARIOS
+                        <div className="text-[9.5px] font-semibold tenant-muted uppercase tracking-wider mt-1 truncate">
+                          Comentarios
                         </div>
                       </div>
                     </div>
                   </div>
 
                   {/* Fila 2: Progreso General */}
-                  <div className="mt-3.5 rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/20 p-3.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[9.5px] font-extrabold tracking-wider text-slate-500 dark:text-slate-400 uppercase">
-                        PROGRESO GENERAL
+                  <div className="mt-3.5 rounded-xl border tenant-border bg-slate-500/[0.025] p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-semibold tracking-wider tenant-muted uppercase">
+                        Progreso general
                       </span>
-                      <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-lg border border-emerald-200/60 dark:border-emerald-800/60">
+                      <span className="text-[11px] font-bold roma-tabular text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
                         {stats.progressPercent}%
                       </span>
                     </div>
 
                     {/* Barra */}
-                    <div className="w-full h-1.5 bg-slate-200/70 dark:bg-slate-700/70 rounded-full my-2.5 overflow-hidden">
+                    <div className="w-full h-1.5 bg-slate-500/15 rounded-full my-2.5 overflow-hidden">
                       <div
                         className="h-full bg-emerald-500 rounded-full transition-all duration-300"
                         style={{ width: `${stats.progressPercent}%` }}
                       />
                     </div>
 
-                    {/* 4 estados */}
-                    <div className="grid grid-cols-4 gap-1">
-                      <div className="border border-slate-200/70 dark:border-slate-700 rounded-xl p-1.5 text-center bg-white dark:bg-slate-900">
-                        <div className="text-xs font-black text-slate-700 dark:text-slate-200 leading-tight">{stats.drafts}</div>
-                        <div className="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider truncate">BORRADOR</div>
+                    {/* 4 estados adaptativos con @container (2x2 en angosto, 4 cols >= 300px) */}
+                    <div className="roma-status-quad">
+                      <div className="border tenant-border rounded-lg px-1 py-1.5 text-center tenant-surface min-w-0">
+                        <div className="text-xs font-bold roma-tabular tenant-text leading-tight">{stats.drafts}</div>
+                        <div className="text-[8.5px] font-semibold tenant-muted uppercase tracking-tight mt-0.5 truncate" title="Borrador">Borrador</div>
                       </div>
-                      <div className="border border-slate-200/70 dark:border-slate-700 rounded-xl p-1.5 text-center bg-white dark:bg-slate-900">
-                        <div className="text-xs font-black text-amber-500 leading-tight">{stats.review}</div>
-                        <div className="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider truncate">REVISIÓN</div>
+                      <div className="border tenant-border rounded-lg px-1 py-1.5 text-center tenant-surface min-w-0">
+                        <div className="text-xs font-bold roma-tabular text-amber-500 leading-tight">{stats.review}</div>
+                        <div className="text-[8.5px] font-semibold tenant-muted uppercase tracking-tight mt-0.5 truncate" title="Revisión">Revisión</div>
                       </div>
-                      <div className="border border-slate-200/70 dark:border-slate-700 rounded-xl p-1.5 text-center bg-white dark:bg-slate-900">
-                        <div className="text-xs font-black text-blue-500 leading-tight">{stats.approved}</div>
-                        <div className="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider truncate">APROBADO</div>
+                      <div className="border tenant-border rounded-lg px-1 py-1.5 text-center tenant-surface min-w-0">
+                        <div className="text-xs font-bold roma-tabular text-blue-500 leading-tight">{stats.approved}</div>
+                        <div className="text-[8.5px] font-semibold tenant-muted uppercase tracking-tight mt-0.5 truncate" title="Aprobado">Aprobado</div>
                       </div>
-                      <div className="border border-slate-200/70 dark:border-slate-700 rounded-xl p-1.5 text-center bg-white dark:bg-slate-900">
-                        <div className="text-xs font-black text-emerald-500 leading-tight">{stats.published}</div>
-                        <div className="text-[7.5px] font-extrabold text-slate-400 uppercase tracking-wider truncate">PUBLICADO</div>
+                      <div className="border tenant-border rounded-lg px-1 py-1.5 text-center tenant-surface min-w-0">
+                        <div className="text-xs font-bold roma-tabular text-emerald-500 leading-tight">{stats.published}</div>
+                        <div className="text-[8.5px] font-semibold tenant-muted uppercase tracking-tight mt-0.5 truncate" title="Publicado">Publicado</div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Fila 3: Fechas */}
-                  <div className="mt-3.5 flex items-center justify-between text-[11px] text-slate-500 font-semibold px-0.5">
-                    <div className="flex items-center gap-1 text-slate-600 dark:text-slate-400 truncate">
+                  {/* Fila 3: Fechas (con wrap seguro para evitar colisión) */}
+                  <div className="mt-3.5 flex items-center justify-between flex-wrap gap-x-3 gap-y-1 text-[11px] tenant-muted font-medium px-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <Calendar className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                       <span className="truncate">{formatMonthDateRange(m.startDate, m.endDate)}</span>
                     </div>
-                    <div className="flex items-center gap-1 text-slate-400 shrink-0 ml-1">
+                    <div className="flex items-center gap-1 shrink-0 opacity-80 roma-tabular">
                       <Clock className="w-3 h-3 shrink-0" />
                       <span>{formatCreatedDate(m.createdAt)}</span>
                     </div>

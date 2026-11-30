@@ -4957,7 +4957,7 @@ app.get(['/manifest.json', '/api/public/manifest.webmanifest'], async (req: Requ
       scope: '/',
       display: 'standalone',
       orientation: 'portrait',
-      background_color: tenant?.customization?.darkPalette?.background || '#090d16',
+      background_color: tenant?.customization?.lightPalette?.background || '#f8fafc',
       theme_color: tenant?.customization?.lightPalette?.primary || '#0055ff',
       icons: [
         {
@@ -5002,7 +5002,7 @@ app.get(['/manifest.json', '/api/public/manifest.webmanifest'], async (req: Requ
       scope: '/',
       display: 'standalone',
       orientation: 'portrait',
-      background_color: '#090d16',
+      background_color: '#f8fafc',
       theme_color: '#0055ff',
       icons: [
         {

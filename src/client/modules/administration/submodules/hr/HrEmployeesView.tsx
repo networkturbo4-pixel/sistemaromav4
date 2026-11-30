@@ -160,7 +160,7 @@ export const HrEmployeesView: React.FC<HrEmployeesViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3.5 sm:gap-4">
+        <div className="roma-grid-cards gap-4">
           {filteredEmployees.map((emp) => {
             const paymentsCount = emp.payments?.length || 0;
             const currencySymbol = emp.salaryCurrency === 'USD' ? '$' : 'S/.';

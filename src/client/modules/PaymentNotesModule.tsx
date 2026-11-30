@@ -4469,10 +4469,10 @@ export const PaymentNotesModule: React.FC = () => {
         </div>
       </div>
 
-      {/* GRID DE CARDS DE NOTAS DE PAGO (5 COLS PC, 4 COLS LAPTOP, 3 COLS TABLET, 1 COL MOVIL) */}
+      {/* GRID DE CARDS DE NOTAS DE PAGO (REGLA GLOBAL: 4 COLS LAPTOP, 3 MEDIO, 2 TABLET, 1 MÓVIL) */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => (
+        <div className="roma-grid-cards gap-4 sm:gap-5">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <div
               key={i}
               className="h-80 rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-slate-500/5 animate-pulse"
@@ -4504,7 +4504,7 @@ export const PaymentNotesModule: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-5">
+        <div className="roma-grid-cards gap-4 sm:gap-5">
           {filteredNotes.map((note) => {
             const activeTotals = calculatePaymentNoteActiveTotals({
               isMembership: note.isMembership,

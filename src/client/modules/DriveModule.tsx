@@ -1374,8 +1374,8 @@ export const DriveModule: React.FC<DriveModuleProps> = ({ onBack }) => {
           </div>
 
           {viewMode === 'grid' ? (
-            /* VISTA EN CUADRÍCULA (GRID) */
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
+            /* VISTA EN CUADRÍCULA (REGLA GLOBAL: 4 COLS LAPTOP) */
+            <div className="roma-grid-cards gap-3.5 sm:gap-4">
               {sortedFiles.map((file) => {
                 const catInfo = CATEGORY_LABELS[file.category] || CATEGORY_LABELS.general;
                 const isSelected = selectedFileIds.has(file.id);

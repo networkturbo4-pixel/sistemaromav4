@@ -14,8 +14,8 @@ export const DashboardModule: React.FC<DashboardProps> = ({ onNavigate }) => {
       {/* 1. Widget Principal de Marcación Rápida de Jornada Laboral */}
       <AttendanceActionWidget mode="interactive" />
 
-      {/* 2. Grid de 3 Columnas para todos los widgets inferiores */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
+      {/* 2. Grid global responsive (4 cols laptop, 3 medio, 2 tablet, 1 móvil) */}
+      <div className="roma-grid-cards gap-5 items-start">
         {/* Columna 1: Widget de Música & Focus Soundify */}
         <DashboardMusicWidget
           onOpenWorkspaceMusic={() => {

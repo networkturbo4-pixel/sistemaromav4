@@ -783,10 +783,10 @@ export const ServiceOrdersModule: React.FC = () => {
       {/* MODAL CREAR / EDITAR ORDEN DE SERVICIO CON TODOS LOS SWITCHERS */}
       {/* ===================================================================== */}
       {isModalOpen && editingOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-4xl shadow-2xl max-h-[92vh] overflow-y-auto space-y-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/55 backdrop-blur-md animate-fadeIn">
+          <div className="roma-modal-surface rounded-2xl p-4 sm:p-6 w-full max-w-4xl max-h-[92dvh] overflow-y-auto space-y-6 animate-scaleUp">
             {/* Header del Modal */}
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 sticky top-0 bg-white dark:bg-slate-900 z-10">
+            <div className="flex items-center justify-between pb-4 border-b tenant-border sticky top-0 tenant-surface-elevated z-10">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-md">
                   Especificación de Servicio

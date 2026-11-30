@@ -201,41 +201,39 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/55 backdrop-blur-md animate-fadeIn">
       {/* Backdrop */}
       <div className="fixed inset-0" onClick={onClose} />
 
-      {/* Modal / Sliding Container */}
+      {/* Modal Container */}
       <div
-        className="relative w-full max-w-2xl max-h-[92vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden transition-all duration-200 animate-slideUp"
+        className="relative w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl roma-modal-surface overflow-hidden transition-all duration-200 animate-scaleUp"
         style={{
-          backgroundColor: 'var(--app-surface)',
-          borderColor: 'var(--app-border)',
           color: 'var(--app-text)',
         }}
       >
         {/* 1. HEADER MODAL */}
         <div
-          className="p-4 sm:p-5 border-b flex items-center justify-between gap-3 shrink-0"
+          className="px-5 py-4 border-b flex items-center justify-between gap-3 shrink-0"
           style={{ borderColor: 'var(--app-border)' }}
         >
           <div className="flex items-center gap-3">
             <div className="relative">
               <div
-                className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-sm"
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs"
                 style={{ backgroundColor: 'var(--app-primary)' }}
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-[18px] h-[18px]" />
               </div>
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white dark:ring-slate-900 animate-pulse">
+                <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-rose-500 text-white text-[10px] font-semibold roma-tabular flex items-center justify-center ring-2 ring-white dark:ring-slate-900">
                   {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
                 </span>
               )}
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black tracking-tight">
+                <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-tight">
                   Centro de Notificaciones
                 </h2>
                 <button

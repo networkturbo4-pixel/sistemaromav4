@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp, PermissionGate } from '../context/AppContext';
 import { Client, ClientBrand, Service } from '../../shared/types';
+import { getSafeImageUrl, markImageUrlFailed } from '../utils/imageFallback';
 import {
   Plus,
   Search,
@@ -1542,7 +1543,7 @@ export const ClientsModule: React.FC = () => {
 
       {/* CONTENIDO PRINCIPAL: SKELETON, ESTADO VACÍO O VISTAS */}
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="roma-grid-cards gap-4">
           {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
             <div
               key={n}
@@ -1563,8 +1564,8 @@ export const ClientsModule: React.FC = () => {
           </p>
         </div>
       ) : viewMode === 'grid' ? (
-        /* VISTA 4 COLUMNAS MODERNA TIPO APP */
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        /* VISTA INTRÍNSECA SIN COLISIONES CON EL SIDEBAR */
+        <div className="roma-grid-cards gap-4">
           {filteredClients.map((client) => {
             const cleanWa = String(client.whatsapp || '').replace(/\D/g, '');
             return (
@@ -1701,12 +1702,14 @@ export const ClientsModule: React.FC = () => {
                             }}
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              {brand.logoUrl ? (
+                              {getSafeImageUrl(brand.logoUrl) ? (
                                 <img
-                                  src={brand.logoUrl}
+                                  src={getSafeImageUrl(brand.logoUrl)!}
                                   alt={brand.name}
+                                  loading="lazy"
                                   className="w-7 h-7 rounded-lg object-contain bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-0.5 shrink-0"
                                   onError={(e) => {
+                                    markImageUrlFailed(brand.logoUrl);
                                     e.currentTarget.style.display = 'none';
                                   }}
                                 />
@@ -1876,12 +1879,14 @@ export const ClientsModule: React.FC = () => {
                                 key={brand.id}
                                 className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-xs font-bold text-slate-800 dark:text-slate-200"
                               >
-                                {brand.logoUrl ? (
+                                {getSafeImageUrl(brand.logoUrl) ? (
                                   <img
-                                    src={brand.logoUrl}
+                                    src={getSafeImageUrl(brand.logoUrl)!}
                                     alt={brand.name}
+                                    loading="lazy"
                                     className="w-4 h-4 rounded object-contain"
                                     onError={(e) => {
+                                      markImageUrlFailed(brand.logoUrl);
                                       e.currentTarget.style.display = 'none';
                                     }}
                                   />
@@ -2395,14 +2400,19 @@ export const ClientsModule: React.FC = () => {
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-10 h-10 rounded-lg border bg-white dark:bg-slate-900 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
-                              <img
-                                src={brand.logoUrl}
-                                alt="Vista previa del logo"
-                                className="max-h-full max-w-full object-contain"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).style.display = 'none';
-                                }}
-                              />
+                              {getSafeImageUrl(brand.logoUrl) ? (
+                                <img
+                                  src={getSafeImageUrl(brand.logoUrl)!}
+                                  alt="Vista previa del logo"
+                                  className="max-h-full max-w-full object-contain"
+                                  onError={(e) => {
+                                    markImageUrlFailed(brand.logoUrl);
+                                    (e.target as HTMLImageElement).style.display = 'none';
+                                  }}
+                                />
+                              ) : (
+                                <span className="text-[10px] font-bold text-amber-500">URL expirada</span>
+                              )}
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
@@ -2817,14 +2827,19 @@ export const ClientsModule: React.FC = () => {
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-12 h-12 rounded-lg border bg-white dark:bg-slate-900 p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
-                        <img
-                          src={brandForm.logoUrl}
-                          alt="Vista previa del logo"
-                          className="max-h-full max-w-full object-contain"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).style.display = 'none';
-                          }}
-                        />
+                        {getSafeImageUrl(brandForm.logoUrl) ? (
+                          <img
+                            src={getSafeImageUrl(brandForm.logoUrl)!}
+                            alt="Vista previa del logo"
+                            className="max-h-full max-w-full object-contain"
+                            onError={(e) => {
+                              markImageUrlFailed(brandForm.logoUrl);
+                              (e.target as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        ) : (
+                          <span className="text-[10px] font-bold text-amber-500">Expirada</span>
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">

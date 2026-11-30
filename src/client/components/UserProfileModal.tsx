@@ -252,30 +252,30 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs animate-fadeIn">
-      <div className="relative w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-2 sm:p-4 backdrop-blur-md animate-fadeIn">
+      <div className="relative w-full max-w-4xl roma-modal-surface rounded-2xl flex flex-col max-h-[92dvh] overflow-hidden animate-scaleUp">
         
         {/* Cabecera del Modal */}
-        <div className="flex items-center justify-between px-5 sm:px-7 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b tenant-border bg-slate-500/[0.03]">
           <div className="flex items-center gap-3">
             <div className="relative">
               {formData.avatarUrl ? (
                 <img
                   src={formData.avatarUrl}
                   alt={user.name}
-                  className="w-11 h-11 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shadow-xs"
+                  className="w-11 h-11 rounded-xl object-cover border tenant-border shadow-2xs"
                 />
               ) : (
-                <div className="w-11 h-11 rounded-2xl bg-indigo-600 text-white font-black text-base flex items-center justify-center shadow-xs">
+                <div className="w-11 h-11 rounded-xl tenant-btn-primary font-semibold text-base flex items-center justify-center">
                   {user.name.charAt(0).toUpperCase()}
                 </div>
               )}
-              <span className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
             </div>
 
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight">
+                <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-tight tenant-text leading-tight">
                   {user.name}
                 </h2>
                 <span

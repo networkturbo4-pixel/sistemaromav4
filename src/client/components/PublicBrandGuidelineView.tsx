@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { BrandGuideline } from '../../shared/types';
 import { hexToColorSpecs } from '../modules/workspace/submodules/brand-guidelines/BrandGuidelineEditorModal';
+import { ensureJsPdfLoaded } from '../utils/externalScripts';
 
 interface PublicBrandGuidelineViewProps {
   token: string;
@@ -507,18 +508,25 @@ export const PublicBrandGuidelineView: React.FC<PublicBrandGuidelineViewProps> =
     URL.revokeObjectURL(url);
   };
 
-  // Exportar Pitch Deck 16:9 en PDF usando jsPDF
+  // Exportar Pitch Deck 16:9 en PDF usando jsPDF (carga diferida bajo demanda)
   const handleExportPdf = async () => {
     if (!guideline) return;
     try {
       setExportingPdf(true);
-      const jspdfGlobal = (window as any).jspdf;
-      if (!jspdfGlobal || !jspdfGlobal.jsPDF) {
+      let jsPDF = (window as any).jspdf?.jsPDF || (window as any).jsPDF;
+      if (!jsPDF) {
+        try {
+          jsPDF = await ensureJsPdfLoaded();
+        } catch {
+          window.print();
+          return;
+        }
+      }
+      if (!jsPDF) {
         window.print();
         return;
       }
 
-      const { jsPDF } = jspdfGlobal;
       const doc = new jsPDF({
         orientation: 'landscape',
         unit: 'mm',

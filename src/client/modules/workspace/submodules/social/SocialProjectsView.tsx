@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PermissionGate } from '../../../../context/AppContext';
 import { WorkspaceProject, Client } from '../../../../shared/types';
+import { getSafeImageUrl, markImageUrlFailed } from '../../../../utils/imageFallback';
 
 interface SocialProjectsViewProps {
   projects: WorkspaceProject[];
@@ -39,13 +40,18 @@ interface ProjectBrandLogoProps {
 
 const ProjectBrandLogo: React.FC<ProjectBrandLogoProps> = ({ logoUrl, name, brandColor }) => {
   const [hasError, setHasError] = useState(false);
+  const safeUrl = getSafeImageUrl(logoUrl);
 
-  if (logoUrl && !hasError) {
+  if (safeUrl && !hasError) {
     return (
       <img
-        src={logoUrl}
+        src={safeUrl}
         alt={name}
-        onError={() => setHasError(true)}
+        loading="lazy"
+        onError={() => {
+          markImageUrlFailed(safeUrl);
+          setHasError(true);
+        }}
         className="w-11 h-11 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-slate-800 shadow-2xs"
       />
     );
@@ -225,7 +231,7 @@ export const SocialProjectsView: React.FC<SocialProjectsViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-4.5">
+        <div className="roma-grid-cards-compact gap-4 sm:gap-5">
           {displayedProjects.map((proj) => {
             const isArchived = proj.status === 'archived';
             const clientObj = clients.find((c) => c.id === proj.clientId);

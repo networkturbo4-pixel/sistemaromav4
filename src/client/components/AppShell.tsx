@@ -818,7 +818,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     >
       {/* 1. SIDEBAR MODERNO IZQUIERDO (DESKTOP) */}
       <aside
-        className="hidden md:flex md:w-64 lg:w-72 shrink-0 h-dvh sticky top-0 border-r flex-col z-30 shadow-xs transition-colors duration-200"
+        className="hidden md:flex md:w-64 lg:w-[268px] shrink-0 h-dvh sticky top-0 border-r flex-col z-30 transition-colors duration-200"
         style={{
           backgroundColor: 'var(--app-surface)',
           borderColor: 'var(--app-border)',
@@ -831,13 +831,14 @@ export const AppShell: React.FC<AppShellProps> = ({
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 h-dvh max-h-dvh z-50 flex">
           <div
-            className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-sm transition-opacity animate-fadeIn"
             onClick={() => setMobileMenuOpen(false)}
           />
           <div
-            className="relative w-72 max-w-[82vw] h-dvh max-h-dvh shadow-2xl z-10 overflow-y-auto overscroll-y-contain transition-colors duration-200 animate-in slide-in-from-left duration-200"
+            className="relative w-72 max-w-[82vw] h-dvh max-h-dvh border-r shadow-2xl z-10 overflow-y-auto overscroll-y-contain transition-colors duration-200"
             style={{
               backgroundColor: 'var(--app-surface)',
+              borderColor: 'var(--app-border)',
             }}
           >
             {renderSidebarContent(true)}
@@ -1103,7 +1104,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             color: 'var(--app-text)',
           }}
         >
-          <div className="w-full max-w-[1680px] mx-auto space-y-4">
+          <div className="roma-main-canvas w-full max-w-[1680px] mx-auto space-y-4">
             {/* BANNER NOTIFICACIÓN DE ACTUALIZACIÓN DEL SISTEMA */}
             {updateAvailableInfo.available && (
               <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-indigo-500/15 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs animate-fadeIn">
