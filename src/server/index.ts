@@ -1,4 +1,5 @@
 import express, { Request, Response, NextFunction } from 'express';
+import http from 'http';
 import cors from 'cors';
 import compression from 'compression';
 import path from 'path';
@@ -38,7 +39,8 @@ import {
 import { PERMISSIONS_CATALOG, hasPermission, hasAnyPermission } from '../shared/permissions';
 import { User } from '../shared/types';
 import driveRouter from './routes/drive.routes';
-import whiteboardRouter from './routes/whiteboards.routes';
+import whiteboardRouter, { publicWhiteboardRouter } from './routes/whiteboards.routes';
+import { whiteboardRealtimeService } from './services/whiteboardRealtimeService';
 import brandGuidelinesRouter from './routes/brand-guidelines.routes';
 import romitaRouter from './routes/romita.routes';
 import emailsRouter from './routes/emails.routes';
@@ -77,6 +79,7 @@ app.use('/api/drive', driveRouter);
 
 // Módulo de Pizarras Creativas (Whiteboards)
 app.use('/api/workspace/whiteboards', whiteboardRouter);
+app.use('/api/public/whiteboards', publicWhiteboardRouter);
 
 // Submódulo: Brand Guidelines / Pitch Decks (Público y Privado)
 app.use('/api/workspace/brand-guidelines', brandGuidelinesRouter);
@@ -5589,7 +5592,9 @@ async function bootstrap() {
   }
 
   const serverPort = process.env.PORT || 3001;
-  app.listen(serverPort, () => {
+  const httpServer = http.createServer(app);
+  whiteboardRealtimeService.attachWebSocketServer(httpServer);
+  httpServer.listen(serverPort, () => {
     console.log(`🚀 [SISTEMA ROMA V4 SaaS] Servidor activo en ${serverPort}`);
   });
 }

@@ -33,6 +33,7 @@ const PublicEmployeePaymentsView = lazy(() => import('./components/PublicEmploye
 const PublicFormView = lazy(() => import('./components/PublicFormView').then((m) => ({ default: m.PublicFormView })));
 const PublicBrandGuidelineView = lazy(() => import('./components/PublicBrandGuidelineView').then((m) => ({ default: m.PublicBrandGuidelineView })));
 const PublicSoftwareProjectView = lazy(() => import('./components/PublicSoftwareProjectView').then((m) => ({ default: m.PublicSoftwareProjectView })));
+const PublicWhiteboardView = lazy(() => import('./components/PublicWhiteboardView').then((m) => ({ default: m.PublicWhiteboardView })));
 
 const RouteFallback: React.FC = () => (
   <div className="min-h-dvh tenant-bg tenant-text flex flex-col items-center justify-center gap-3.5 px-6">
@@ -262,6 +263,22 @@ const MainRouter: React.FC = () => {
     return null;
   });
 
+  // 12. Detección de enlace público de Pizarra Colaborativa (/public/whiteboard/:token o /wb/:token o ?wb=:token)
+  const [publicWhiteboardToken] = useState<string | null>(() => {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const wb = urlParams.get('wb') || urlParams.get('whiteboard') || urlParams.get('pizarra');
+      if (wb) return wb;
+
+      const path = window.location.pathname;
+      const match = path.match(/^\/(?:public\/whiteboard|wb|pizarra)\/([^/?#]+)/i);
+      if (match && match[1]) {
+        return decodeURIComponent(match[1]);
+      }
+    } catch {}
+    return null;
+  });
+
   // Persistencia de módulo activo al recargar la página (F5 o navegación)
   const [activeModule, setActiveModuleState] = useState<ActiveModule>(() => {
     try {
@@ -421,6 +438,11 @@ const MainRouter: React.FC = () => {
   // 11. Vista pública de Proyecto de Desarrollo de Software (/dev/:token)
   if (publicSoftwareToken) {
     return <PublicSoftwareProjectView token={publicSoftwareToken} />;
+  }
+
+  // 12. Vista pública de Pizarra Colaborativa (/public/whiteboard/:token)
+  if (publicWhiteboardToken) {
+    return <PublicWhiteboardView token={publicWhiteboardToken} />;
   }
 
   if (isLoading) {

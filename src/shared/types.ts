@@ -1723,6 +1723,61 @@ export interface WhiteboardFolder {
 export type WhiteboardAccessType = 'restricted' | 'public';
 export type WhiteboardPublicRole = 'viewer' | 'editor';
 
+export interface WhiteboardCommentReply {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  authorColor?: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface WhiteboardComment {
+  id: string;
+  x: number;
+  y: number;
+  targetObjectId?: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar?: string;
+  authorColor?: string;
+  text: string;
+  resolved: boolean;
+  replies: WhiteboardCommentReply[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WhiteboardVersion {
+  id: string;
+  label: string;
+  content: string;
+  thumbnail?: string;
+  createdBy: string;
+  createdByName?: string;
+  createdAt: string;
+}
+
+export interface WhiteboardVotingSession {
+  id: string;
+  title: string;
+  active: boolean;
+  maxVotesPerUser: number;
+  votes: Record<string, Record<string, number>>;
+  createdBy: string;
+  createdAt: string;
+  endedAt?: string;
+}
+
+export interface WhiteboardTimerState {
+  durationSec: number;
+  remainingSec: number;
+  running: boolean;
+  startedAt?: string | null;
+  startedBy?: string;
+}
+
 export interface Whiteboard {
   id: string;
   tenantId: string;
@@ -1740,6 +1795,10 @@ export interface Whiteboard {
   createdByAvatar?: string;
   assignedUsers: WhiteboardUserAccess[];
   invitations?: WhiteboardInvitation[];
+  comments?: WhiteboardComment[];
+  versions?: WhiteboardVersion[];
+  votingSession?: WhiteboardVotingSession | null;
+  timerState?: WhiteboardTimerState | null;
   createdAt: string;
   updatedAt: string;
 }

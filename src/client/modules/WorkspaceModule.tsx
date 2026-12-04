@@ -630,7 +630,7 @@ export const WorkspaceModule: React.FC = () => {
   };
 
   const getMonthStats = (m: WorkspaceMonth) => {
-    const monthPosts = posts.filter((p) => p.monthId === m.id || (m.projectId && p.projectId === m.projectId));
+    const monthPosts = posts.filter((p) => p.monthId === m.id);
     const total = monthPosts.length;
     const drafts = monthPosts.filter((p) => p.status === 'idea' || p.status === 'writing').length;
     const review = monthPosts.filter((p) => p.status === 'review' || p.status === 'design').length;
@@ -658,7 +658,7 @@ export const WorkspaceModule: React.FC = () => {
     const defaultDate = nowIso.split('T')[0];
 
     const currentMonthPosts = posts.filter(
-      (p) => p.monthId === selectedMonthId || (selectedProjectId && p.projectId === selectedProjectId)
+      (p) => p.monthId === selectedMonthId
     );
     const nextPostNumber = currentMonthPosts.length + 1;
 
@@ -1219,7 +1219,7 @@ export const WorkspaceModule: React.FC = () => {
             <>
               {socialViewMode === 'grid' ? (
                 <SocialPostsGridView
-                  posts={posts.filter((p) => p.monthId === selectedMonthId || (activeMonth.projectId && p.projectId === activeMonth.projectId))}
+                  posts={posts.filter((p) => p.monthId === selectedMonthId)}
                   activeMonth={activeMonth}
                   activeProject={activeProject || undefined}
                   selectedMonthId={selectedMonthId}
@@ -1247,7 +1247,7 @@ export const WorkspaceModule: React.FC = () => {
                 />
               ) : (
                 <SocialKanbanView
-                  posts={posts.filter((p) => p.monthId === selectedMonthId || (activeMonth.projectId && p.projectId === activeMonth.projectId))}
+                  posts={posts.filter((p) => p.monthId === selectedMonthId)}
                   onOpenEditPost={handleOpenEditPost}
                   onQuickChangePostStatus={handleQuickChangePostStatus}
                 />
@@ -1516,7 +1516,7 @@ export const WorkspaceModule: React.FC = () => {
         <WorkspacePresentationModal
           isOpen={isWorkspacePresentationOpen}
           onClose={() => setIsWorkspacePresentationOpen(false)}
-          posts={posts.filter((p) => p.monthId === activeMonth.id || (activeMonth.projectId && p.projectId === activeMonth.projectId))}
+          posts={posts.filter((p) => p.monthId === activeMonth.id)}
           projectName={activeProject?.brandName || activeProject?.name || 'Campaña Redes Sociales'}
           monthName={activeMonth.name}
           clientName={activeProject?.clientName}

@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = __importDefault(require("express"));
+const http_1 = __importDefault(require("http"));
 const cors_1 = __importDefault(require("cors"));
 const compression_1 = __importDefault(require("compression"));
 const path_1 = __importDefault(require("path"));
@@ -67,7 +68,8 @@ const execAsync = (0, util_1.promisify)(child_process_1.exec);
 const auth_1 = require("./middleware/auth");
 const permissions_1 = require("../shared/permissions");
 const drive_routes_1 = __importDefault(require("./routes/drive.routes"));
-const whiteboards_routes_1 = __importDefault(require("./routes/whiteboards.routes"));
+const whiteboards_routes_1 = __importStar(require("./routes/whiteboards.routes"));
+const whiteboardRealtimeService_1 = require("./services/whiteboardRealtimeService");
 const brand_guidelines_routes_1 = __importDefault(require("./routes/brand-guidelines.routes"));
 const romita_routes_1 = __importDefault(require("./routes/romita.routes"));
 const emails_routes_1 = __importDefault(require("./routes/emails.routes"));
@@ -97,6 +99,7 @@ app.use(express_1.default.json({ limit: '50mb' }));
 app.use('/api/drive', drive_routes_1.default);
 // Módulo de Pizarras Creativas (Whiteboards)
 app.use('/api/workspace/whiteboards', whiteboards_routes_1.default);
+app.use('/api/public/whiteboards', whiteboards_routes_1.publicWhiteboardRouter);
 // Submódulo: Brand Guidelines / Pitch Decks (Público y Privado)
 app.use('/api/workspace/brand-guidelines', brand_guidelines_routes_1.default);
 app.use('/api/brand-guidelines', brand_guidelines_routes_1.default);
@@ -4542,7 +4545,9 @@ async function bootstrap() {
         });
     }
     const serverPort = process.env.PORT || 3001;
-    app.listen(serverPort, () => {
+    const httpServer = http_1.default.createServer(app);
+    whiteboardRealtimeService_1.whiteboardRealtimeService.attachWebSocketServer(httpServer);
+    httpServer.listen(serverPort, () => {
         console.log(`🚀 [SISTEMA ROMA V4 SaaS] Servidor activo en ${serverPort}`);
     });
 }

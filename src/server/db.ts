@@ -71,6 +71,11 @@ import {
   WhiteboardTag,
   WhiteboardAccessType,
   WhiteboardPublicRole,
+  WhiteboardComment,
+  WhiteboardCommentReply,
+  WhiteboardVersion,
+  WhiteboardVotingSession,
+  WhiteboardTimerState,
   BrandGuideline,
   WorkspaceEmailAccount,
   WorkspaceEmailMessage,
@@ -2792,7 +2797,7 @@ export class DatabaseManager {
     const project = (this.localState.workspaceProjects || []).find((p) => p.id === month.projectId);
     const posts = this.sortWorkspacePostsAsc(
       (this.localState.workspacePosts || []).filter(
-        (p) => p.monthId === month.id || (month.projectId && p.projectId === month.projectId)
+        (p) => p.monthId === month.id
       )
     );
 
@@ -5142,7 +5147,7 @@ export class DatabaseManager {
   ): Promise<boolean> {
     if (!this.localState.whiteboards) return false;
     const board = this.localState.whiteboards.find(
-      (w) => w.id === id && w.tenantId === tenantId
+      (w) => w.id === id && (!tenantId || w.tenantId === tenantId)
     );
     if (!board) return false;
 
@@ -5153,6 +5158,193 @@ export class DatabaseManager {
     board.updatedAt = new Date().toISOString();
     this.saveLocalState();
     return true;
+  }
+
+  public async addWhiteboardComment(
+    boardId: string,
+    data: {
+      x: number;
+      y: number;
+      targetObjectId?: string;
+      text: string;
+      authorId: string;
+      authorName: string;
+      authorAvatar?: string;
+      authorColor?: string;
+    }
+  ): Promise<WhiteboardComment | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    if (!board) return null;
+    if (!board.comments) board.comments = [];
+    const now = new Date().toISOString();
+    const comment: WhiteboardComment = {
+      id: `wbc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      x: data.x,
+      y: data.y,
+      targetObjectId: data.targetObjectId,
+      authorId: data.authorId,
+      authorName: data.authorName,
+      authorAvatar: data.authorAvatar,
+      authorColor: data.authorColor || '#7c3aed',
+      text: data.text.trim(),
+      resolved: false,
+      replies: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    board.comments.push(comment);
+    board.updatedAt = now;
+    this.saveLocalState();
+    return comment;
+  }
+
+  public async replyWhiteboardComment(
+    boardId: string,
+    commentId: string,
+    data: {
+      text: string;
+      authorId: string;
+      authorName: string;
+      authorAvatar?: string;
+      authorColor?: string;
+    }
+  ): Promise<WhiteboardComment | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    const comment = board?.comments?.find((c) => c.id === commentId);
+    if (!board || !comment) return null;
+    const now = new Date().toISOString();
+    const reply: WhiteboardCommentReply = {
+      id: `wbcr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      authorId: data.authorId,
+      authorName: data.authorName,
+      authorAvatar: data.authorAvatar,
+      authorColor: data.authorColor || '#2563eb',
+      text: data.text.trim(),
+      createdAt: now,
+    };
+    comment.replies.push(reply);
+    comment.updatedAt = now;
+    board.updatedAt = now;
+    this.saveLocalState();
+    return comment;
+  }
+
+  public async toggleResolveWhiteboardComment(
+    boardId: string,
+    commentId: string,
+    resolved: boolean
+  ): Promise<WhiteboardComment | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    const comment = board?.comments?.find((c) => c.id === commentId);
+    if (!board || !comment) return null;
+    comment.resolved = resolved;
+    comment.updatedAt = new Date().toISOString();
+    this.saveLocalState();
+    return comment;
+  }
+
+  public async deleteWhiteboardComment(boardId: string, commentId: string): Promise<boolean> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    if (!board || !board.comments) return false;
+    const prevLen = board.comments.length;
+    board.comments = board.comments.filter((c) => c.id !== commentId);
+    if (board.comments.length !== prevLen) {
+      this.saveLocalState();
+      return true;
+    }
+    return false;
+  }
+
+  public async createWhiteboardVersion(
+    boardId: string,
+    data: { label: string; content: string; thumbnail?: string; createdBy: string; createdByName?: string }
+  ): Promise<WhiteboardVersion | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    if (!board) return null;
+    if (!board.versions) board.versions = [];
+    const version: WhiteboardVersion = {
+      id: `wbv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label: data.label || `Versión ${board.versions.length + 1}`,
+      content: data.content,
+      thumbnail: data.thumbnail,
+      createdBy: data.createdBy,
+      createdByName: data.createdByName,
+      createdAt: new Date().toISOString(),
+    };
+    board.versions.unshift(version);
+    board.versions = board.versions.slice(0, 25);
+    this.saveLocalState();
+    return version;
+  }
+
+  public async restoreWhiteboardVersion(boardId: string, versionId: string): Promise<Whiteboard | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    if (!board || !board.versions) return null;
+    const version = board.versions.find((v) => v.id === versionId);
+    if (!version) return null;
+    board.content = version.content;
+    if (version.thumbnail) board.thumbnail = version.thumbnail;
+    board.updatedAt = new Date().toISOString();
+    this.saveLocalState();
+    return board;
+  }
+
+  public async updateWhiteboardVoting(
+    boardId: string,
+    session: WhiteboardVotingSession | null
+  ): Promise<WhiteboardVotingSession | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    if (!board) return null;
+    board.votingSession = session;
+    this.saveLocalState();
+    return board.votingSession;
+  }
+
+  public async castWhiteboardVote(
+    boardId: string,
+    objectId: string,
+    userId: string,
+    delta: 1 | -1
+  ): Promise<WhiteboardVotingSession | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    if (!board || !board.votingSession || !board.votingSession.active) return null;
+    const session = board.votingSession;
+    if (!session.votes) session.votes = {};
+
+    // Total votes used by this user
+    let used = 0;
+    for (const objVotes of Object.values(session.votes)) {
+      used += objVotes[userId] || 0;
+    }
+
+    if (delta > 0 && used >= session.maxVotesPerUser) {
+      return session;
+    }
+
+    if (!session.votes[objectId]) session.votes[objectId] = {};
+    const current = session.votes[objectId][userId] || 0;
+    const next = Math.max(0, current + delta);
+    if (next === 0) {
+      delete session.votes[objectId][userId];
+      if (Object.keys(session.votes[objectId]).length === 0) {
+        delete session.votes[objectId];
+      }
+    } else {
+      session.votes[objectId][userId] = next;
+    }
+    this.saveLocalState();
+    return session;
+  }
+
+  public async updateWhiteboardTimer(
+    boardId: string,
+    timerState: WhiteboardTimerState | null
+  ): Promise<WhiteboardTimerState | null> {
+    const board = this.localState.whiteboards?.find((w) => w.id === boardId);
+    if (!board) return null;
+    board.timerState = timerState;
+    this.saveLocalState();
+    return board.timerState;
   }
 
   public async deleteWhiteboard(id: string, tenantId: string): Promise<boolean> {
