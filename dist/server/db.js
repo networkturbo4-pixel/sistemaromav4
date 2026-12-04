@@ -655,6 +655,15 @@ class DatabaseManager {
             whatsapp: data.whatsapp || '',
             address: data.address || '',
         };
+        const driveConfig = data.driveConfig ||
+            (data.driveRootFolderId
+                ? {
+                    authType: 'none',
+                    rootFolderId: String(data.driveRootFolderId).trim(),
+                    rootFolderName: String(data.driveRootFolderName || data.name || '').trim(),
+                    updatedAt: now,
+                }
+                : undefined);
         const newTenant = {
             id: tenantId,
             slug: data.slug || `tenant-${Date.now()}`,
@@ -662,6 +671,7 @@ class DatabaseManager {
             status: data.status || 'active',
             customization,
             companyInfo,
+            ...(driveConfig ? { driveConfig } : {}),
             createdAt: now,
             updatedAt: now,
         };
@@ -803,6 +813,14 @@ class DatabaseManager {
             ...(data.whatsapp !== undefined ? { whatsapp: data.whatsapp } : {}),
             ...(data.address !== undefined ? { address: data.address } : {}),
         };
+        const updatedDriveConfig = data.driveRootFolderId !== undefined
+            ? {
+                ...(current.driveConfig || { authType: 'none' }),
+                rootFolderId: String(data.driveRootFolderId || '').trim(),
+                rootFolderName: String(data.driveRootFolderName || '').trim(),
+                updatedAt: new Date().toISOString(),
+            }
+            : current.driveConfig;
         this.localState.tenants[idx] = {
             ...current,
             name: data.name !== undefined ? data.name : current.name,
@@ -810,6 +828,7 @@ class DatabaseManager {
             status: data.status !== undefined ? data.status : current.status,
             customization: updatedCustomization,
             companyInfo: updatedCompanyInfo,
+            ...(updatedDriveConfig ? { driveConfig: updatedDriveConfig } : {}),
             updatedAt: new Date().toISOString(),
         };
         // Sincronizar usuarios asignados si se enviaron

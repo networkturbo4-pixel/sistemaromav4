@@ -740,6 +740,17 @@ export class DatabaseManager {
       whatsapp: data.whatsapp || '',
       address: data.address || '',
     };
+    const driveConfig =
+      data.driveConfig ||
+      (data.driveRootFolderId
+        ? {
+            authType: 'none' as const,
+            rootFolderId: String(data.driveRootFolderId).trim(),
+            rootFolderName: String(data.driveRootFolderName || data.name || '').trim(),
+            updatedAt: now,
+          }
+        : undefined);
+
     const newTenant: Tenant = {
       id: tenantId,
       slug: data.slug || `tenant-${Date.now()}`,
@@ -747,6 +758,7 @@ export class DatabaseManager {
       status: data.status || 'active',
       customization,
       companyInfo,
+      ...(driveConfig ? { driveConfig } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -898,6 +910,16 @@ export class DatabaseManager {
       ...(data.address !== undefined ? { address: data.address } : {}),
     };
 
+    const updatedDriveConfig =
+      data.driveRootFolderId !== undefined
+        ? {
+            ...(current.driveConfig || { authType: 'none' as const }),
+            rootFolderId: String(data.driveRootFolderId || '').trim(),
+            rootFolderName: String(data.driveRootFolderName || '').trim(),
+            updatedAt: new Date().toISOString(),
+          }
+        : current.driveConfig;
+
     this.localState.tenants[idx] = {
       ...current,
       name: data.name !== undefined ? data.name : current.name,
@@ -905,6 +927,7 @@ export class DatabaseManager {
       status: data.status !== undefined ? data.status : current.status,
       customization: updatedCustomization,
       companyInfo: updatedCompanyInfo,
+      ...(updatedDriveConfig ? { driveConfig: updatedDriveConfig } : {}),
       updatedAt: new Date().toISOString(),
     };
 

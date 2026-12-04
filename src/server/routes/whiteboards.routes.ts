@@ -8,6 +8,7 @@ import {
 } from '../middleware/auth';
 import { db } from '../db';
 import { googleDriveService } from '../services/googleDriveService';
+import { ensureDriveConfigForTenant } from './drive.routes';
 import { whiteboardRealtimeService } from '../services/whiteboardRealtimeService';
 import {
   WhiteboardAccessType,
@@ -364,6 +365,7 @@ router.post(
       let driveId: string | undefined = undefined;
 
       // Subida opcional a Google Drive en segundo plano si está disponible
+      await ensureDriveConfigForTenant(req.auth?.tenant?.id);
       if (googleDriveService.isReady()) {
         try {
           const rootFolderId = googleDriveService.getRootFolderId();

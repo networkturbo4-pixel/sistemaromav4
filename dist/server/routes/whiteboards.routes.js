@@ -44,6 +44,7 @@ const fs_1 = __importDefault(require("fs"));
 const auth_1 = require("../middleware/auth");
 const db_1 = require("../db");
 const googleDriveService_1 = require("../services/googleDriveService");
+const drive_routes_1 = require("./drive.routes");
 const whiteboardRealtimeService_1 = require("../services/whiteboardRealtimeService");
 const router = (0, express_1.Router)();
 exports.publicWhiteboardRouter = (0, express_1.Router)();
@@ -354,6 +355,7 @@ router.post('/upload-asset', auth_1.requireAuth, upload.single('file'), async (r
         const relativeUrl = `/uploads/whiteboards/${req.file.filename}`;
         let driveId = undefined;
         // Subida opcional a Google Drive en segundo plano si está disponible
+        await (0, drive_routes_1.ensureDriveConfigForTenant)(req.auth?.tenant?.id);
         if (googleDriveService_1.googleDriveService.isReady()) {
             try {
                 const rootFolderId = googleDriveService_1.googleDriveService.getRootFolderId();

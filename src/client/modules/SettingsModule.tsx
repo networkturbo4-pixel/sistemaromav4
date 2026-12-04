@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp, PermissionGate } from '../context/AppContext';
+import { DriveFolderPickerModal } from '../components/DriveFolderPickerModal';
 import { playNotificationChime, playNotificationSound } from '../utils/notificationSound';
 import {
   Tenant,
@@ -71,6 +72,8 @@ import {
   Database,
   AlertTriangle,
   HardDrive,
+  Folder,
+  FolderPlus,
   CreditCard,
   QrCode,
   LogIn,
@@ -1143,6 +1146,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   const tenantDialogRef = useRef<HTMLDialogElement | null>(null);
   const [availableUsers, setAvailableUsers] = useState<AvailableTenantUser[]>([]);
   const [tenantLogoInputMode, setTenantLogoInputMode] = useState<'upload' | 'url'>('upload');
+  const [isTenantDrivePickerOpen, setIsTenantDrivePickerOpen] = useState<boolean>(false);
 
   const [tenantForm, setTenantForm] = useState({
     name: '',
@@ -1161,6 +1165,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     adminJobTitle: 'Director General & Fundador',
     logoUrl: '',
     assignedUserIds: [] as string[],
+    driveRootFolderId: '',
+    driveRootFolderName: '',
+    createDriveSubfolder: true,
   });
 
   const loadAvailableUsers = async (): Promise<AvailableTenantUser[]> => {
@@ -1214,6 +1221,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       adminJobTitle: currentUser?.jobTitle || 'Director General & Fundador',
       logoUrl: '',
       assignedUserIds: defaultIds,
+      driveRootFolderId: '',
+      driveRootFolderName: '',
+      createDriveSubfolder: true,
     });
     tenantDialogRef.current?.showModal();
   };
@@ -1251,6 +1261,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       adminJobTitle: '',
       logoUrl: t.customization?.logoLightUrl || t.customization?.logoDarkUrl || '',
       assignedUserIds: existingAssigned.length > 0 ? existingAssigned : (currentUser?.id ? [currentUser.id] : []),
+      driveRootFolderId: t.driveConfig?.rootFolderId || '',
+      driveRootFolderName: t.driveConfig?.rootFolderName || '',
+      createDriveSubfolder: false,
     });
     tenantDialogRef.current?.showModal();
   };
@@ -1288,6 +1301,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             currencyCode: tenantForm.currencyCode,
             logoUrl: tenantForm.logoUrl,
             assignedUserIds: tenantForm.assignedUserIds,
+            driveRootFolderId: tenantForm.driveRootFolderId,
+            driveRootFolderName: tenantForm.driveRootFolderName,
           }),
         });
         toast(`Agencia "${tenantForm.name}" actualizada con éxito.`);
@@ -6636,6 +6651,98 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
               </div>
             )}
 
+              {/* CARPETA DE GOOGLE DRIVE PARA ESTE TENANT (INTEGRACIÓN GLOBAL ÚNICA) */}
+              <div
+                className="rounded-2xl border p-4 space-y-3"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--app-surface) 92%, var(--app-bg) 8%)',
+                  borderColor: 'var(--app-border)',
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
+                      <HardDrive className="w-4 h-4 text-amber-500" />
+                      Carpeta de Google Drive del Tenant
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Usa la integración global de Google Drive API. Todo lo que suba este tenant se guardará aquí.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsTenantDrivePickerOpen(true)}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer shrink-0"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>{tenantForm.driveRootFolderId ? 'Cambiar Carpeta' : 'Elegir Carpeta'}</span>
+                  </button>
+                </div>
+
+                {tenantForm.driveRootFolderId ? (
+                  <div
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl border text-xs"
+                    style={{
+                      backgroundColor: 'var(--app-surface)',
+                      borderColor: 'var(--app-border)',
+                    }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center shrink-0">
+                        <Folder className="w-4 h-4 fill-amber-500/25" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-extrabold truncate text-slate-900 dark:text-slate-100">
+                          {tenantForm.driveRootFolderName || 'Carpeta seleccionada'}
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {!editingTenant && tenantForm.createDriveSubfolder
+                            ? `Se creará automáticamente la subcarpeta "${tenantForm.name.trim() || 'Nombre del Tenant'}" dentro de esta carpeta.`
+                            : 'Esta será la carpeta raíz directa para todos los archivos de este tenant.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTenantForm((prev) => ({
+                          ...prev,
+                          driveRootFolderId: '',
+                          driveRootFolderName: '',
+                        }))
+                      }
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                      title="Quitar carpeta"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {!editingTenant
+                      ? 'Si no eliges una carpeta específica, se creará automáticamente una carpeta con el nombre del tenant en la raíz de Google Drive.'
+                      : 'Actualmente usa la carpeta raíz global de Google Drive.'}
+                  </p>
+                )}
+
+                {!editingTenant && tenantForm.driveRootFolderId && (
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={tenantForm.createDriveSubfolder}
+                      onChange={(e) =>
+                        setTenantForm((prev) => ({
+                          ...prev,
+                          createDriveSubfolder: e.target.checked,
+                        }))
+                      }
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Crear automáticamente una subcarpeta con el nombre del tenant dentro de la carpeta elegida</span>
+                  </label>
+                )}
+              </div>
+
             </div>
 
             {/* BARRA DE ACCIÓN TIPO APP (FOOTER FIJO EN LA BASE) */}
@@ -6669,6 +6776,24 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </div>
           </form>
         </div>
+
+        {/* Selector de carpeta de Google Drive dentro del mismo top-layer del <dialog> */}
+        <DriveFolderPickerModal
+          isOpen={isTenantDrivePickerOpen}
+          usePortal={false}
+          onClose={() => setIsTenantDrivePickerOpen(false)}
+          currentSelectedId={tenantForm.driveRootFolderId}
+          title="Carpeta de Google Drive para el Tenant"
+          subtitle="Elige la carpeta donde se almacenarán todos los archivos, proyectos y entregas de este espacio de trabajo."
+          onSelect={(folder) => {
+            setTenantForm((prev) => ({
+              ...prev,
+              driveRootFolderId: folder.id,
+              driveRootFolderName: folder.name,
+            }));
+            setIsTenantDrivePickerOpen(false);
+          }}
+        />
       </dialog>
 
       {/* ===================================================================

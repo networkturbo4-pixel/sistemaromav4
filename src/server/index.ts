@@ -38,7 +38,7 @@ import {
 } from './middleware/auth';
 import { PERMISSIONS_CATALOG, hasPermission, hasAnyPermission } from '../shared/permissions';
 import { User } from '../shared/types';
-import driveRouter from './routes/drive.routes';
+import driveRouter, { ensureDriveConfigForTenant } from './routes/drive.routes';
 import whiteboardRouter, { publicWhiteboardRouter } from './routes/whiteboards.routes';
 import { whiteboardRealtimeService } from './services/whiteboardRealtimeService';
 import brandGuidelinesRouter from './routes/brand-guidelines.routes';
@@ -1964,7 +1964,8 @@ app.post(
       let driveFoldersCreated = false;
 
       // Al crear el proyecto, si Drive está conectado, crear automáticamente una carpeta
-      // con el nombre del proyecto dentro de la carpeta contenedora elegida (o raíz de Drive)
+      // con el nombre del proyecto dentro de la carpeta contenedora elegida (o raíz de Drive del tenant)
+      await ensureDriveConfigForTenant(tenantId);
       if (googleDriveService.isReady()) {
         const parentFolderId = driveFolderId || googleDriveService.getRootFolderId();
         if (parentFolderId) {
@@ -2133,6 +2134,7 @@ app.post(
         DEFAULT_SUBFOLDERS.map((sfName) => ({ name: sfName }));
 
       // Si Google Drive está configurado, crear la carpeta del mes dentro de la carpeta del proyecto
+      await ensureDriveConfigForTenant(tenantId);
       if (googleDriveService.isReady()) {
         try {
           let parentFolderId = project?.driveFolderId || '';
@@ -4501,6 +4503,9 @@ app.post(
         adminJobTitle,
         logoUrl,
         assignedUserIds,
+        driveRootFolderId,
+        driveRootFolderName,
+        createDriveSubfolder,
       } = req.body;
 
       if (!name || !name.trim()) {
@@ -4510,6 +4515,26 @@ app.post(
       if (!slug || !slug.trim()) {
         res.status(400).json({ error: 'El identificador (slug) es obligatorio.' });
         return;
+      }
+
+      // Resolver carpeta de Google Drive para el nuevo tenant usando la integración global única
+      let finalDriveFolderId = String(driveRootFolderId || '').trim();
+      let finalDriveFolderName = String(driveRootFolderName || '').trim();
+
+      await ensureDriveConfigForTenant(req.auth?.tenant?.id);
+      if (googleDriveService.isReady()) {
+        const shouldCreateSubfolder = createDriveSubfolder !== false;
+        const parentForTenant = finalDriveFolderId || googleDriveService.getRootFolderId() || '';
+
+        if (parentForTenant && shouldCreateSubfolder) {
+          try {
+            const tenantFolder = await googleDriveService.createFolder(name.trim(), parentForTenant);
+            finalDriveFolderId = tenantFolder.id;
+            finalDriveFolderName = tenantFolder.name;
+          } catch (driveErr) {
+            console.error('[Drive] Error creando carpeta para nuevo tenant:', driveErr);
+          }
+        }
       }
 
       const result = await db.createTenant({
@@ -4528,6 +4553,8 @@ app.post(
         adminJobTitle: adminJobTitle?.trim(),
         logoUrl: logoUrl?.trim() || undefined,
         assignedUserIds: Array.isArray(assignedUserIds) ? assignedUserIds : undefined,
+        driveRootFolderId: finalDriveFolderId || undefined,
+        driveRootFolderName: finalDriveFolderName || undefined,
       });
 
       res.status(201).json({ tenant: result.tenant, adminUser: result.adminUser });

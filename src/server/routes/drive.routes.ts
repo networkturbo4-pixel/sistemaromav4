@@ -25,22 +25,64 @@ const upload = multer({
 let cachedConfigHash = '';
 let cachedStatus: DriveConnectionStatus | null = null;
 let lastStatusFetchTime = 0;
-let lastFullSyncTime = 0;
-let activeSyncPromise: Promise<{ synced: boolean; activeFileIds: Set<string>; activeFolderIds: Set<string>; newFiles: any[]; newFolders: any[] }> | null = null;
+const lastFullSyncTimeByTenant = new Map<string, number>();
+const activeSyncPromiseByTenant = new Map<
+  string,
+  Promise<{ synced: boolean; activeFileIds: Set<string>; activeFolderIds: Set<string>; newFiles: any[]; newFolders: any[] }>
+>();
 
-async function ensureDriveConfigForTenant(tenantId?: string) {
+/**
+ * Resuelve la configuración de Google Drive usando UNA sola integración global de API
+ * (las credenciales maestras configuradas en el tenant principal o en .env) combinada
+ * con la carpeta raíz (`rootFolderId`) asignada específicamente a cada tenant.
+ */
+export async function ensureDriveConfigForTenant(tenantId?: string) {
   try {
-    if (tenantId) {
-      const tenant = await db.getTenantById(tenantId);
-      const cfg = tenant?.driveConfig;
-      if (cfg && cfg.authType && cfg.authType !== 'none') {
-        const hash = `${cfg.authType}:${cfg.clientId || ''}:${cfg.refreshToken || ''}:${cfg.rootFolderId || ''}:${cfg.serviceAccountEmail || ''}`;
-        if (!googleDriveService.isReady() || cachedConfigHash !== hash) {
-          cachedConfigHash = hash;
-          const status = await googleDriveService.testAndApplyConfig(cfg as any, true);
-          cachedStatus = status;
-          lastStatusFetchTime = Date.now();
-        }
+    const tenant = tenantId ? await db.getTenantById(tenantId) : null;
+    const ownCfg = tenant?.driveConfig;
+
+    // 1. Buscar credenciales maestras globales (del propio tenant o del primer tenant que tenga Drive conectado)
+    let masterAuthCfg: TenantDriveConfig | undefined =
+      ownCfg && ownCfg.authType && ownCfg.authType !== 'none' ? ownCfg : undefined;
+
+    if (!masterAuthCfg) {
+      const allTenants = await db.getAllTenants();
+      const masterTenant = allTenants.find(
+        (t) => t.driveConfig && t.driveConfig.authType && t.driveConfig.authType !== 'none'
+      );
+      masterAuthCfg = masterTenant?.driveConfig;
+    }
+
+    // 2. Combinar credenciales globales + carpeta raíz específica del tenant actual
+    const effectiveRootFolderId =
+      ownCfg?.rootFolderId || masterAuthCfg?.rootFolderId || googleDriveService.getRootFolderId() || '';
+    const effectiveRootFolderName =
+      ownCfg?.rootFolderName || masterAuthCfg?.rootFolderName || '';
+
+    if (masterAuthCfg) {
+      const mergedCfg: TenantDriveConfig = {
+        ...masterAuthCfg,
+        rootFolderId: effectiveRootFolderId,
+        rootFolderName: effectiveRootFolderName,
+      };
+      const hash = `${mergedCfg.authType}:${mergedCfg.clientId || ''}:${mergedCfg.refreshToken || ''}:${mergedCfg.rootFolderId || ''}:${mergedCfg.serviceAccountEmail || ''}`;
+      if (!googleDriveService.isReady() || cachedConfigHash !== hash) {
+        cachedConfigHash = hash;
+        const status = await googleDriveService.testAndApplyConfig(mergedCfg as any, true);
+        cachedStatus = status;
+        lastStatusFetchTime = Date.now();
+      }
+    } else if (effectiveRootFolderId && googleDriveService.isReady()) {
+      // Caso .env global sin tenant maestro en DB: actualizar solo el rootFolderId en el cliente activo
+      const envHash = `env:::${effectiveRootFolderId}`;
+      if (cachedConfigHash !== envHash) {
+        cachedConfigHash = envHash;
+        const status = await googleDriveService.testAndApplyConfig(
+          { authType: 'env', rootFolderId: effectiveRootFolderId, rootFolderName: effectiveRootFolderName } as any,
+          true
+        );
+        cachedStatus = status;
+        lastStatusFetchTime = Date.now();
       }
     }
   } catch (err) {
@@ -53,11 +95,12 @@ async function ensureDriveConfig(req: AuthenticatedRequest) {
 }
 
 async function getCachedStatus(req: AuthenticatedRequest, force = false): Promise<DriveConnectionStatus> {
+  const prevHash = cachedConfigHash;
+  await ensureDriveConfig(req);
   const now = Date.now();
-  if (!force && cachedStatus && (now - lastStatusFetchTime < 60000)) {
+  if (!force && cachedStatus && cachedConfigHash === prevHash && now - lastStatusFetchTime < 60000) {
     return cachedStatus;
   }
-  await ensureDriveConfig(req);
   if (!googleDriveService.isReady()) {
     return {
       configured: false,
@@ -71,24 +114,28 @@ async function getCachedStatus(req: AuthenticatedRequest, force = false): Promis
   return cachedStatus;
 }
 
-// Sincronización compartida (deduplicada) con Google Drive en segundo plano
+// Sincronización compartida (deduplicada por tenant) con Google Drive en segundo plano
 async function runSharedGoogleSync(tenantId: string, force = false) {
+  await ensureDriveConfigForTenant(tenantId);
   const now = Date.now();
-  if (!force && now - lastFullSyncTime < 60000) {
+  const lastSync = lastFullSyncTimeByTenant.get(tenantId) || 0;
+  if (!force && now - lastSync < 60000) {
     return;
   }
 
   if (!googleDriveService.isReady()) return;
 
-  if (!activeSyncPromise) {
-    activeSyncPromise = googleDriveService.getActiveItemsInRoot().finally(() => {
-      activeSyncPromise = null;
-      lastFullSyncTime = Date.now();
+  let activePromise = activeSyncPromiseByTenant.get(tenantId);
+  if (!activePromise) {
+    activePromise = googleDriveService.getActiveItemsInRoot().finally(() => {
+      activeSyncPromiseByTenant.delete(tenantId);
+      lastFullSyncTimeByTenant.set(tenantId, Date.now());
     });
+    activeSyncPromiseByTenant.set(tenantId, activePromise);
   }
 
   try {
-    const { synced, activeFileIds, activeFolderIds, newFiles, newFolders } = await activeSyncPromise;
+    const { synced, activeFileIds, activeFolderIds, newFiles, newFolders } = await activePromise;
     if (!synced) return;
 
     // Sincronizar archivos locales

@@ -23,6 +23,7 @@ interface DriveFolderPickerModalProps {
   currentSelectedId?: string;
   title?: string;
   subtitle?: string;
+  usePortal?: boolean;
 }
 
 export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
@@ -32,6 +33,7 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
   currentSelectedId,
   title = 'Asignar Carpeta de Google Drive',
   subtitle = 'Selecciona o crea la carpeta donde se guardarán los archivos de este proyecto.',
+  usePortal = true,
 }) => {
   const { token, toast } = useApp();
 
@@ -449,6 +451,7 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
     </div>
   );
 
+  if (!usePortal) return modalContent;
   return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : null;
 };
 export default DriveFolderPickerModal;
