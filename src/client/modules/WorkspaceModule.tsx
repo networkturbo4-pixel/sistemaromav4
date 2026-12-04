@@ -43,7 +43,6 @@ import { WhiteboardsSubmoduleView } from './workspace/submodules/whiteboards/Whi
 import { BrandGuidelinesSubmoduleView } from './workspace/submodules/brand-guidelines/BrandGuidelinesSubmoduleView';
 import { RomitaWorkspaceView } from './workspace/submodules/romita/RomitaWorkspaceView';
 import { EmailsSubmoduleView } from './workspace/submodules/emails/EmailsSubmoduleView';
-import { MusicSubmoduleView } from './workspace/submodules/music/MusicSubmoduleView';
 import { SoftwareSubmoduleView } from './workspace/submodules/software/SoftwareSubmoduleView';
 
 // Modales
@@ -1340,14 +1339,7 @@ export const WorkspaceModule: React.FC = () => {
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* SUBMÓDULO: MÚSICA & SOUNDIFY */}
-      {/* ===================================================================== */}
-      {currentView === 'music' && (
-        <div className="space-y-4 animate-fadeIn">
-          <MusicSubmoduleView onBackToHub={() => setCurrentView('hub')} />
-        </div>
-      )}
+      {/* SUBMÓDULO DE MÚSICA: se abre ahora como off-canvas flotante global */}
 
       {/* ===================================================================== */}
       {/* SUBMÓDULO: DESARROLLO DE SOFTWARE (PROYECTOS, HITOS, KANBAN, QA & GANTT) */}

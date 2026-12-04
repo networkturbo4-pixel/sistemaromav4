@@ -6,8 +6,30 @@ import { AppShell, ActiveModule } from './components/AppShell';
 import type { SettingsTab } from './modules/SettingsModule';
 import { DriveUploadProvider } from './context/DriveUploadContext';
 import { AttendanceGateModal } from './components/AttendanceGateModal';
-import { MusicPlayerProvider } from './context/MusicPlayerContext';
+import { MusicPlayerProvider, useMusicPlayer } from './context/MusicPlayerContext';
 import { YouTubeAudioEngine } from './components/music/YouTubeAudioEngine';
+
+const MusicOffcanvasDrawer = lazy(() =>
+  import('./components/music/MusicOffcanvasDrawer').then((m) => ({ default: m.MusicOffcanvasDrawer }))
+);
+
+const LazyMusicDrawerHost: React.FC = () => {
+  const { isMusicDrawerOpen } = useMusicPlayer();
+  const [hasLoaded, setHasLoaded] = useState(false);
+
+  useEffect(() => {
+    if (isMusicDrawerOpen && !hasLoaded) {
+      setHasLoaded(true);
+    }
+  }, [isMusicDrawerOpen, hasLoaded]);
+
+  if (!hasLoaded) return null;
+  return (
+    <Suspense fallback={null}>
+      <MusicOffcanvasDrawer />
+    </Suspense>
+  );
+};
 
 // Code-splitting por módulo y vistas públicas para carga inicial ultrarrápida
 const DashboardModule = lazy(() => import('./modules/DashboardModule').then((m) => ({ default: m.DashboardModule })));
@@ -560,6 +582,7 @@ const MainRouter: React.FC = () => {
         </Suspense>
       </AppShell>
       <YouTubeAudioEngine />
+      <LazyMusicDrawerHost />
     </>
   );
 };

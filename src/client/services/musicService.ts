@@ -1,4 +1,4 @@
-import { Song, Playlist } from '../types/music';
+import { Song, Playlist, YouTubeAlbum } from '../types/music';
 
 // Scoped key generators for Multi-Tenant & Multi-User isolation
 export function getPlaylistsStorageKey(tenantId?: string, userId?: string): string {
@@ -23,6 +23,175 @@ export function getSettingsStorageKey(tenantId?: string, userId?: string): strin
   const t = (tenantId || 'global').trim();
   const u = (userId || 'guest').trim();
   return `roma_music_settings_${t}_${u}`;
+}
+
+export function getHistoryStorageKey(tenantId?: string, userId?: string): string {
+  const t = (tenantId || 'global').trim();
+  const u = (userId || 'guest').trim();
+  return `roma_music_history_${t}_${u}`;
+}
+
+export function getAlbumCacheKey(queryKey: string): string {
+  return `roma_music_albums_cache_${queryKey.toLowerCase().trim()}`;
+}
+
+export function extractYouTubePlaylistId(input: string): string | null {
+  if (!input) return null;
+  const trimmed = input.trim();
+  if (/^(PL|OLAK5uy_|RDCLAK5uy_|UU|LL)[a-zA-Z0-9_-]{10,}$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(/[?&]list=([a-zA-Z0-9_-]{10,})/);
+  return match ? match[1] : null;
+}
+
+const CLIENT_ALBUM_CACHE_TTL_MS = 45 * 60 * 1000;
+
+export async function searchYouTubeAlbums(query: string): Promise<YouTubeAlbum[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  const cacheKey = getAlbumCacheKey(clean);
+  try {
+    const raw = localStorage.getItem(cacheKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.expiresAt > Date.now() && Array.isArray(parsed.albums)) {
+        return parsed.albums;
+      }
+    }
+  } catch {}
+
+  try {
+    const res = await fetch(`/api/music/albums?q=${encodeURIComponent(clean)}`);
+    if (res.ok) {
+      const data = await res.json();
+      const albums: YouTubeAlbum[] = Array.isArray(data.albums) ? data.albums : [];
+      if (albums.length > 0) {
+        try {
+          localStorage.setItem(
+            cacheKey,
+            JSON.stringify({ expiresAt: Date.now() + CLIENT_ALBUM_CACHE_TTL_MS, albums })
+          );
+        } catch {}
+      }
+      return albums;
+    }
+  } catch (err) {
+    console.warn('Error fetching YouTube albums:', err);
+  }
+  return [];
+}
+
+export async function fetchYouTubeAlbumTracks(
+  playlistId: string
+): Promise<{ album: YouTubeAlbum; tracks: Song[] } | null> {
+  const clean = playlistId.trim();
+  if (!clean) return null;
+
+  try {
+    const res = await fetch(`/api/music/album/${encodeURIComponent(clean)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.album && Array.isArray(data.tracks)) {
+        return { album: data.album, tracks: data.tracks };
+      }
+    }
+  } catch (err) {
+    console.warn('Error fetching album tracks:', err);
+  }
+  return null;
+}
+
+export async function findFallbackVideoIds(
+  title: string,
+  artist: string,
+  excludeIds: string[]
+): Promise<string[]> {
+  try {
+    const params = new URLSearchParams({
+      title: title || '',
+      artist: artist || '',
+      exclude: excludeIds.join(','),
+    });
+    const res = await fetch(`/api/music/fallback?${params.toString()}`);
+    if (res.ok) {
+      const data = await res.json();
+      return Array.isArray(data.candidates) ? data.candidates : [];
+    }
+  } catch {}
+  return [];
+}
+
+export function getListeningHistory(tenantId?: string, userId?: string): Song[] {
+  try {
+    const raw = localStorage.getItem(getHistoryStorageKey(tenantId, userId));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+export function recordListeningHistory(song: Song, tenantId?: string, userId?: string): Song[] {
+  const prev = getListeningHistory(tenantId, userId);
+  const filtered = prev.filter((s) => s.videoId !== song.videoId);
+  const next = [{ ...song, addedAt: Date.now() }, ...filtered].slice(0, 25);
+  try {
+    localStorage.setItem(getHistoryStorageKey(tenantId, userId), JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
+const GENERIC_ARTISTS = new Set([
+  'youtube',
+  'youtube music',
+  'artista desconocido',
+  'various artists',
+  'lofi girl',
+  'lofi girl / chilledcow',
+  'instrumental',
+  'synthwave / retrowave',
+]);
+
+/**
+ * Calcula los artistas favoritos del usuario a partir de su historial reciente,
+ * favoritos y canciones en playlists (sin llamadas extra al servidor).
+ */
+export function computeTopArtists(
+  history: Song[],
+  favorites: Song[],
+  playlists: Playlist[],
+  currentSong?: Song | null
+): string[] {
+  const scores = new Map<string, number>();
+
+  const addScore = (artistRaw?: string, weight = 1) => {
+    if (!artistRaw) return;
+    // Tomar el artista principal antes de feat/ft/x/comma
+    const clean = artistRaw
+      .split(/\s*(?:,|&|feat\.?|ft\.?|x\s)\s*/i)[0]
+      .replace(/ - Topic$/i, '')
+      .trim();
+    if (!clean || clean.length < 2) return;
+    const norm = clean.toLowerCase();
+    if (GENERIC_ARTISTS.has(norm)) return;
+
+    const existingKey = Array.from(scores.keys()).find((k) => k.toLowerCase() === norm) || clean;
+    scores.set(existingKey, (scores.get(existingKey) || 0) + weight);
+  };
+
+  if (currentSong) addScore(currentSong.artist, 4);
+  history.forEach((s, idx) => addScore(s.artist, Math.max(1, 3 - idx * 0.1)));
+  favorites.forEach((s) => addScore(s.artist, 3));
+  playlists.forEach((pl) => {
+    if (pl.id === 'default-lofi') return;
+    pl.songs.forEach((s) => addScore(s.artist, 2));
+  });
+
+  return Array.from(scores.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([artist]) => artist);
 }
 
 export async function searchMusic(query: string): Promise<Song[]> {

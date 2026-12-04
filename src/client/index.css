@@ -227,6 +227,36 @@ dialog.offcanvas-right {
   box-shadow: -12px 0 40px -10px rgba(0, 0, 0, 0.28);
 }
 
+/* Offcanvas flotante totalmente redondeado (estilo OpenTune Sheet) */
+dialog.offcanvas-floating {
+  position: fixed !important;
+  margin: 0 !important;
+  inset-block-start: 14px !important;
+  inset-block-end: 14px !important;
+  inset-inline-end: 14px !important;
+  inset-inline-start: auto !important;
+  height: calc(100dvh - 28px) !important;
+  max-height: calc(100dvh - 28px) !important;
+  max-width: calc(100vw - 28px) !important;
+  border-radius: 32px !important;
+  overflow: hidden !important;
+  box-shadow: 0 32px 80px -16px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 640px) {
+  dialog.offcanvas-floating {
+    inset-block-start: 10px !important;
+    inset-block-end: 10px !important;
+    inset-inline-end: 10px !important;
+    inset-inline-start: 10px !important;
+    width: calc(100vw - 20px) !important;
+    height: calc(100dvh - 20px) !important;
+    max-height: calc(100dvh - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    border-radius: 28px !important;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   dialog.offcanvas-right {
     transform: translateX(100%);
@@ -237,6 +267,18 @@ dialog.offcanvas-right {
   @starting-style {
     dialog.offcanvas-right[open] {
       transform: translateX(100%);
+    }
+  }
+
+  dialog.offcanvas-floating {
+    transform: translateX(28px) scale(0.96);
+  }
+  dialog.offcanvas-floating[open] {
+    transform: translateX(0) scale(1);
+  }
+  @starting-style {
+    dialog.offcanvas-floating[open] {
+      transform: translateX(28px) scale(0.96);
     }
   }
 }
@@ -574,5 +616,105 @@ dialog.offcanvas-right {
   .animate-island-wave-2,
   .animate-island-wave-3 {
     animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   OPENTUNE MATERIAL 3 EXPRESSIVE — ANIMACIONES GPU-COMPOSITED & SPRING EASING
+   ========================================================================== */
+:root {
+  --opentune-spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017,
+    1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%,
+    1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%,
+    0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+  );
+}
+
+/* Botón Play/Pause con morfología Material 3 Expressive (círculo <-> squircle) */
+.opentune-play-morph {
+  transition: transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-radius 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.2s ease,
+    box-shadow 0.25s ease;
+  transition-timing-function: var(--opentune-spring), var(--opentune-spring), ease, ease;
+}
+
+/* Carátula con profundidad táctil al reproducir vs pausar */
+.opentune-artwork {
+  transition: transform 0.48s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.4s ease;
+  transition-timing-function: var(--opentune-spring), ease;
+}
+
+/* Entrada fluida tipo hoja/tarjeta OpenTune */
+@keyframes opentune-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.opentune-sheet-enter {
+  animation: opentune-sheet-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Barras de ecualizador 100% compositor-only (transform: scaleY, sin reflow) */
+@keyframes opentune-eq-1 {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(0.95); }
+}
+@keyframes opentune-eq-2 {
+  0%, 100% { transform: scaleY(0.85); }
+  45% { transform: scaleY(0.25); }
+  75% { transform: scaleY(1); }
+}
+@keyframes opentune-eq-3 {
+  0%, 100% { transform: scaleY(0.4); }
+  35% { transform: scaleY(0.92); }
+  70% { transform: scaleY(0.3); }
+}
+
+.opentune-eq-bar {
+  transform-origin: bottom center;
+  transform: scaleY(0.35);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .opentune-eq-playing .opentune-eq-bar-1 {
+    animation: opentune-eq-1 0.72s ease-in-out infinite;
+  }
+  .opentune-eq-playing .opentune-eq-bar-2 {
+    animation: opentune-eq-2 0.64s ease-in-out infinite 0.12s;
+  }
+  .opentune-eq-playing .opentune-eq-bar-3 {
+    animation: opentune-eq-3 0.78s ease-in-out infinite 0.24s;
+  }
+}
+
+/* Onda suave desplazándose en la barra de progreso activa (compositor-only) */
+@keyframes opentune-wave-flow {
+  from { transform: translateX(0); }
+  to { transform: translateX(-24px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .opentune-wave-active {
+    animation: opentune-wave-flow 1.2s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opentune-play-morph,
+  .opentune-artwork {
+    transition-duration: 0.12s;
+    transition-timing-function: ease;
+  }
+  .opentune-sheet-enter {
+    animation: none;
   }
 }

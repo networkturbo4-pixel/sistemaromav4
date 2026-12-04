@@ -12,12 +12,17 @@ import {
   savePlayerSettings,
   fetchUserMusicLibrary,
   saveUserMusicLibrary,
+  getListeningHistory,
+  recordListeningHistory,
+  computeTopArtists,
 } from '../services/musicService';
 import {
   updateMediaSessionMetadata,
   updateMediaSessionPlaybackState,
   setupMediaSessionActionHandlers,
 } from '../services/mediaSessionService';
+
+export type MusicDrawerTab = 'player' | 'explore' | 'search' | 'playlists' | 'favorites' | 'queue';
 
 interface MusicPlayerContextType {
   currentSong: Song | null;
@@ -32,13 +37,24 @@ interface MusicPlayerContextType {
   queueIndex: number;
   playlists: Playlist[];
   favorites: Song[];
+  recentHistory: Song[];
+  topArtists: string[];
   isWidgetVisible: boolean;
   isWidgetExpanded: boolean;
   isMusicSubmoduleOpen: boolean;
+  isMusicDrawerOpen: boolean;
+  musicDrawerTab: MusicDrawerTab;
+  playbackNotice: string | null;
+  playbackError: string | null;
   seekRequested: number | null;
 
   // Actions
   setIsMusicSubmoduleOpen: (open: boolean) => void;
+  openMusicDrawer: (tab?: MusicDrawerTab) => void;
+  closeMusicDrawer: () => void;
+  setMusicDrawerTab: (tab: MusicDrawerTab) => void;
+  setPlaybackNotice: (notice: string | null) => void;
+  setPlaybackError: (error: string | null) => void;
   playSong: (song: Song, playlist?: Playlist) => void;
   togglePlayPause: () => void;
   playNext: () => void;
@@ -53,6 +69,7 @@ interface MusicPlayerContextType {
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
   createPlaylist: (name: string, description?: string) => Playlist;
+  importAlbumAsPlaylist: (name: string, tracks: Song[], description?: string, coverUrl?: string) => Playlist;
   updatePlaylist: (id: string, updates: Partial<Pick<Playlist, 'name' | 'description' | 'accentColor'>>) => void;
   deletePlaylist: (id: string) => void;
   addSongToPlaylist: (playlistId: string, song: Song) => void;
@@ -77,6 +94,7 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const [playlists, setPlaylists] = useState<Playlist[]>(() => getSavedPlaylists(tenantId, userId));
   const [favorites, setFavorites] = useState<Song[]>(() => getSavedFavorites(tenantId, userId));
+  const [recentHistory, setRecentHistory] = useState<Song[]>(() => getListeningHistory(tenantId, userId));
   const [currentSong, setCurrentSong] = useState<Song | null>(() => getSavedLastPlayed(tenantId, userId));
   const [queue, setQueue] = useState<Song[]>(() => {
     const last = getSavedLastPlayed(tenantId, userId);
@@ -97,11 +115,26 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [isWidgetVisible, setWidgetVisible] = useState<boolean>(true);
   const [isWidgetExpanded, setWidgetExpanded] = useState<boolean>(false);
   const [isMusicSubmoduleOpen, setIsMusicSubmoduleOpen] = useState<boolean>(false);
+  const [isMusicDrawerOpen, setIsMusicDrawerOpen] = useState<boolean>(false);
+  const [musicDrawerTab, setMusicDrawerTab] = useState<MusicDrawerTab>('player');
+  const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+
+  const openMusicDrawer = useCallback((tab?: MusicDrawerTab) => {
+    if (tab) setMusicDrawerTab(tab);
+    setIsMusicDrawerOpen(true);
+  }, []);
+
+  const closeMusicDrawer = useCallback(() => {
+    setIsMusicDrawerOpen(false);
+  }, []);
 
   // Active Scope tracking (tenant + user)
   const currentScopeKey = `${tenantId}:::${userId}`;
   const activeScopeRef = useRef<string>(currentScopeKey);
   const isInitialServerSyncDone = useRef<Record<string, boolean>>({});
+  const playlistsDirtyRef = useRef<boolean>(false);
+  const favoritesDirtyRef = useRef<boolean>(false);
 
   // When tenant or user changes: reload state for the new user/tenant
   useEffect(() => {
@@ -110,11 +143,13 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
       const loadedPlaylists = getSavedPlaylists(tenantId, userId);
       const loadedFavorites = getSavedFavorites(tenantId, userId);
+      const loadedHistory = getListeningHistory(tenantId, userId);
       const loadedLastPlayed = getSavedLastPlayed(tenantId, userId);
       const loadedSettings = getPlayerSettings(tenantId, userId);
 
       setPlaylists(loadedPlaylists);
       setFavorites(loadedFavorites);
+      setRecentHistory(loadedHistory);
       setVolumeState(loadedSettings.volume);
       setRepeatMode(loadedSettings.repeatMode);
       setIsShuffle(loadedSettings.isShuffle);
@@ -126,7 +161,7 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, [currentScopeKey, tenantId, userId]);
 
-  // Synchronize with server if authenticated
+  // Synchronize with server if authenticated — diferido para no competir con la carga inicial del sistema
   useEffect(() => {
     if (!token || !userId || userId === 'guest') return;
 
@@ -134,60 +169,86 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     if (isInitialServerSyncDone.current[scopeKey]) return;
 
     let isMounted = true;
-    fetchUserMusicLibrary(token).then((serverData) => {
-      if (!isMounted) return;
-      isInitialServerSyncDone.current[scopeKey] = true;
+    let idleId: number | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-      if (serverData) {
-        const serverPlaylists = serverData.playlists || [];
-        const serverFavorites = serverData.favorites || [];
+    const runSync = () => {
+      if (!isMounted || isInitialServerSyncDone.current[scopeKey]) return;
+      fetchUserMusicLibrary(token).then((serverData) => {
+        if (!isMounted) return;
+        isInitialServerSyncDone.current[scopeKey] = true;
 
-        if (serverPlaylists.length > 0) {
-          setPlaylists(serverPlaylists);
-          savePlaylists(serverPlaylists, tenantId, userId);
-        } else {
-          // If server had no playlists yet, seed server with current local playlists
-          const currentLocal = getSavedPlaylists(tenantId, userId);
-          if (currentLocal.length > 0) {
-            saveUserMusicLibrary(token, {
-              playlists: currentLocal,
-              favorites: getSavedFavorites(tenantId, userId),
-            });
+        if (serverData) {
+          const serverPlaylists = serverData.playlists || [];
+          const serverFavorites = serverData.favorites || [];
+
+          if (serverPlaylists.length > 0) {
+            playlistsDirtyRef.current = false;
+            setPlaylists(serverPlaylists);
+            savePlaylists(serverPlaylists, tenantId, userId);
+          } else {
+            // If server had no playlists yet, seed server with current local playlists
+            const currentLocal = getSavedPlaylists(tenantId, userId);
+            if (currentLocal.length > 0) {
+              saveUserMusicLibrary(token, {
+                playlists: currentLocal,
+                favorites: getSavedFavorites(tenantId, userId),
+              });
+            }
+          }
+
+          if (serverFavorites.length > 0) {
+            favoritesDirtyRef.current = false;
+            setFavorites(serverFavorites);
+            saveFavorites(serverFavorites, tenantId, userId);
           }
         }
+      });
+    };
 
-        if (serverFavorites.length > 0) {
-          setFavorites(serverFavorites);
-          saveFavorites(serverFavorites, tenantId, userId);
-        }
-      }
-    });
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      idleId = (window as any).requestIdleCallback(runSync, { timeout: 2500 });
+    } else {
+      fallbackTimer = setTimeout(runSync, 1500);
+    }
 
     return () => {
       isMounted = false;
+      if (idleId !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        (window as any).cancelIdleCallback(idleId);
+      }
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+      }
     };
   }, [token, currentScopeKey, tenantId, userId]);
 
-  // Save playlists locally and debounce-sync to server
+  // Save playlists locally and debounce-sync to server ONLY when mutated by the user
   useEffect(() => {
+    if (!playlistsDirtyRef.current) return;
     savePlaylists(playlists, tenantId, userId);
     if (token && userId && userId !== 'guest') {
       const timer = setTimeout(() => {
+        playlistsDirtyRef.current = false;
         saveUserMusicLibrary(token, { playlists });
       }, 800);
       return () => clearTimeout(timer);
     }
+    playlistsDirtyRef.current = false;
   }, [playlists, tenantId, userId, token]);
 
-  // Save favorites locally and debounce-sync to server
+  // Save favorites locally and debounce-sync to server ONLY when mutated by the user
   useEffect(() => {
+    if (!favoritesDirtyRef.current) return;
     saveFavorites(favorites, tenantId, userId);
     if (token && userId && userId !== 'guest') {
       const timer = setTimeout(() => {
+        favoritesDirtyRef.current = false;
         saveUserMusicLibrary(token, { favorites });
       }, 800);
       return () => clearTimeout(timer);
     }
+    favoritesDirtyRef.current = false;
   }, [favorites, tenantId, userId, token]);
 
   // Sync settings
@@ -235,7 +296,10 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setCurrentSong(song);
     setIsPlaying(true);
     setCurrentTime(0);
-  }, [queue]);
+    setPlaybackError(null);
+    setPlaybackNotice(null);
+    setRecentHistory(recordListeningHistory(song, tenantId, userId));
+  }, [queue, tenantId, userId]);
 
   const playNext = useCallback(() => {
     if (queue.length === 0) return;
@@ -349,11 +413,31 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
       createdAt: Date.now(),
       songs: [],
     };
+    playlistsDirtyRef.current = true;
     setPlaylists((prev) => [newPlaylist, ...prev]);
     return newPlaylist;
   }, []);
 
+  const importAlbumAsPlaylist = useCallback(
+    (name: string, tracks: Song[], description?: string, coverUrl?: string): Playlist => {
+      const newPlaylist: Playlist = {
+        id: `pl-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        name: name.trim(),
+        description: description?.trim() || 'Álbum importado de YouTube',
+        accentColor: ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899'][Math.floor(Math.random() * 6)],
+        coverUrl,
+        createdAt: Date.now(),
+        songs: tracks,
+      };
+      playlistsDirtyRef.current = true;
+      setPlaylists((prev) => [newPlaylist, ...prev]);
+      return newPlaylist;
+    },
+    []
+  );
+
   const updatePlaylist = useCallback((id: string, updates: Partial<Pick<Playlist, 'name' | 'description' | 'accentColor'>>) => {
+    playlistsDirtyRef.current = true;
     setPlaylists((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
@@ -366,10 +450,12 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const deletePlaylist = useCallback((id: string) => {
+    playlistsDirtyRef.current = true;
     setPlaylists((prev) => prev.filter((p) => p.id !== id));
   }, []);
 
   const addSongToPlaylist = useCallback((playlistId: string, song: Song) => {
+    playlistsDirtyRef.current = true;
     setPlaylists((prev) =>
       prev.map((p) => {
         if (p.id !== playlistId) return p;
@@ -381,6 +467,7 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const removeSongFromPlaylist = useCallback((playlistId: string, songId: string) => {
+    playlistsDirtyRef.current = true;
     setPlaylists((prev) =>
       prev.map((p) => {
         if (p.id !== playlistId) return p;
@@ -390,6 +477,7 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   const toggleFavorite = useCallback((song: Song) => {
+    favoritesDirtyRef.current = true;
     setFavorites((prev) => {
       const exists = prev.some((s) => s.videoId === song.videoId);
       if (exists) {
@@ -409,8 +497,12 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   // Engine callbacks
   const onEngineTimeUpdate = useCallback((time: number, dur: number) => {
-    setCurrentTime(time);
-    if (dur > 0) setDuration(dur);
+    const roundedTime = Math.floor(time);
+    setCurrentTime((prev) => (Math.floor(prev) === roundedTime ? prev : roundedTime));
+    if (dur > 0) {
+      const roundedDur = Math.floor(dur);
+      setDuration((prev) => (Math.floor(prev) === roundedDur ? prev : roundedDur));
+    }
   }, []);
 
   const onEngineSongEnded = useCallback(() => {
@@ -432,6 +524,11 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
   }, [playNext, playPrevious, seekTo]);
 
+  const topArtists = React.useMemo(
+    () => computeTopArtists(recentHistory, favorites, playlists, currentSong),
+    [recentHistory, favorites, playlists, currentSong]
+  );
+
   return (
     <MusicPlayerContext.Provider
       value={{
@@ -447,10 +544,21 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         queueIndex,
         playlists,
         favorites,
+        recentHistory,
+        topArtists,
         isWidgetVisible,
         isWidgetExpanded,
         isMusicSubmoduleOpen,
         setIsMusicSubmoduleOpen,
+        isMusicDrawerOpen,
+        musicDrawerTab,
+        playbackNotice,
+        playbackError,
+        openMusicDrawer,
+        closeMusicDrawer,
+        setMusicDrawerTab,
+        setPlaybackNotice,
+        setPlaybackError,
         seekRequested,
         playSong,
         togglePlayPause,
@@ -466,6 +574,7 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
         removeFromQueue,
         clearQueue,
         createPlaylist,
+        importAlbumAsPlaylist,
         updatePlaylist,
         deletePlaylist,
         addSongToPlaylist,

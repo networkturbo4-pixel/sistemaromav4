@@ -18,6 +18,15 @@ export interface Playlist {
   createdAt: number;
 }
 
+export interface YouTubeAlbum {
+  id: string;
+  playlistId: string;
+  title: string;
+  artist: string;
+  thumbnailUrl: string;
+  trackCount: number;
+}
+
 export type PlaybackMode = 'normal' | 'repeat-one' | 'repeat-all' | 'shuffle';
 
 export interface PlayerState {

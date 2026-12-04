@@ -29,6 +29,7 @@ import { useMusicPlayer } from '../../../../context/MusicPlayerContext';
 import { useApp } from '../../../../context/AppContext';
 import { Song, Playlist } from '../../../../types/music';
 import { searchMusic } from '../../../../services/musicService';
+import { EqualizerBars, OpenTuneScrubber } from '../../../../components/music/OpenTunePrimitives';
 
 interface MusicSubmoduleViewProps {
   onBackToHub?: () => void;
@@ -191,25 +192,41 @@ export const MusicSubmoduleView: React.FC<MusicSubmoduleViewProps> = ({ onBackTo
 
   return (
     <div className="space-y-6 animate-fadeIn pb-24 md:pb-8">
-      {/* 1. CABECERA PRINCIPAL CON BOTÓN RETORNO AL HUB */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 sm:p-7 rounded-3xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
+      {/* 1. CABECERA PRINCIPAL OPENTUNE CON AMBIENT BACKDROP */}
+      <div className="relative overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 sm:p-7 rounded-[28px] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        {currentSong?.thumbnailUrl && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            <img
+              src={currentSong.thumbnailUrl}
+              alt=""
+              className="w-full h-full object-cover scale-125 blur-3xl opacity-[0.12] dark:opacity-[0.22] saturate-150 transition-opacity duration-700"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-white/85 via-white/80 to-white/65 dark:from-slate-900/90 dark:via-slate-900/80 dark:to-slate-900/65" />
+          </div>
+        )}
+
+        <div className="relative z-10">
           <div className="flex items-center gap-2 mb-2 flex-wrap">
             {onBackToHub && (
               <button
                 type="button"
                 onClick={onBackToHub}
-                className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                className="p-1.5 rounded-full border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition-colors"
                 title="Volver al Hub"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
             )}
-            <span className="px-3 py-1 rounded-full text-[11px] font-black tracking-wider uppercase bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1.5">
-              <Headphones className="w-3.5 h-3.5" /> Workspace Music & Soundify
+            <span className="px-3 py-1 rounded-full text-[11px] font-black tracking-wider uppercase bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/20 inline-flex items-center gap-1.5">
+              {isPlaying ? (
+                <EqualizerBars isPlaying={true} className="h-3 gap-[2px]" barClassName="bg-rose-500 dark:bg-rose-300" />
+              ) : (
+                <Headphones className="w-3.5 h-3.5" />
+              )}
+              Workspace Music
             </span>
             {user && (
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1.5">
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-white/10 inline-flex items-center gap-1.5">
                 Biblioteca personal de <strong className="text-slate-800 dark:text-slate-100">{user.name}</strong>
               </span>
             )}
@@ -218,51 +235,89 @@ export const MusicSubmoduleView: React.FC<MusicSubmoduleViewProps> = ({ onBackTo
             Música para el Equipo
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-xl">
-            Escucha música sin salir del sistema, crea playlists personalizadas y encuentra canciones de YouTube con reproducción continua en segundo plano.
+            Escucha música sin salir del sistema, crea playlists personalizadas y reproduce pistas en segundo plano con carga ligera bajo demanda.
           </p>
         </div>
 
-        {/* Mini status reproductor */}
+        {/* Mini reproductor expresivo OpenTune */}
         {currentSong && (
-          <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 max-w-sm">
-            <img
-              src={currentSong.thumbnailUrl}
-              alt={currentSong.title}
-              className="w-12 h-12 rounded-xl object-cover shadow-sm flex-shrink-0"
-            />
-            <div className="min-w-0 flex-1">
-              <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">
-                {isPlaying ? 'Reproduciendo' : 'En Pausa'}
-              </span>
-              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                {currentSong.title}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {currentSong.artist}
-              </p>
+          <div className="relative z-10 flex flex-col gap-2.5 p-3.5 rounded-[22px] bg-white/75 dark:bg-slate-950/60 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 w-full lg:w-[340px] shadow-sm">
+            <div className="flex items-center gap-3">
+              <div
+                className={`opentune-artwork relative w-12 h-12 rounded-2xl overflow-hidden flex-shrink-0 ring-1 ring-black/5 dark:ring-white/15 ${
+                  isPlaying ? 'scale-100 shadow-md' : 'scale-[0.94]'
+                }`}
+              >
+                <img
+                  src={currentSong.thumbnailUrl}
+                  alt={currentSong.title}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <span className="text-[10px] font-bold text-rose-500 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
+                  {isPlaying ? 'Reproduciendo' : 'En Pausa'}
+                </span>
+                <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                  {currentSong.title}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {currentSong.artist}
+                </p>
+              </div>
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={playPrevious}
+                  className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors active:scale-90"
+                  title="Anterior"
+                >
+                  <SkipBack className="w-3.5 h-3.5 fill-current" />
+                </button>
+                <button
+                  type="button"
+                  onClick={togglePlayPause}
+                  className={`opentune-play-morph w-10 h-10 bg-slate-900 dark:bg-white text-white dark:text-slate-950 flex items-center justify-center active:scale-90 shadow-sm ${
+                    isPlaying ? 'rounded-[13px]' : 'rounded-full'
+                  }`}
+                  title={isPlaying ? 'Pausar' : 'Reproducir'}
+                  aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+                >
+                  {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={playNext}
+                  className="p-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors active:scale-90"
+                  title="Siguiente"
+                >
+                  <SkipForward className="w-3.5 h-3.5 fill-current" />
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={togglePlayPause}
-              className="w-9 h-9 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-sm flex-shrink-0"
-            >
-              {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
-            </button>
+            <OpenTuneScrubber
+              value={currentTime}
+              max={duration || 100}
+              onChange={seekTo}
+              isPlaying={isPlaying}
+              ariaLabel="Progreso de reproducción"
+              tone="adaptive"
+            />
           </div>
         )}
       </div>
 
-      {/* 2. BARRA DE NAVEGACIÓN INTERNA DE SUBMÓDULO */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-slate-200 dark:border-slate-800">
+      {/* 2. BARRA DE NAVEGACIÓN PILL ESTILO OPENTUNE */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
         <button
           onClick={() => {
             setActiveTab('explore');
             setSelectedPlaylist(null);
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all active:scale-95 flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'explore' && !selectedPlaylist
-              ? 'bg-rose-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm'
+              : 'bg-slate-100/80 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10'
           }`}
         >
           <Sparkles className="w-4 h-4" /> Explorar & Focus
@@ -273,10 +328,10 @@ export const MusicSubmoduleView: React.FC<MusicSubmoduleViewProps> = ({ onBackTo
             setActiveTab('search');
             setSelectedPlaylist(null);
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all active:scale-95 flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'search'
-              ? 'bg-rose-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm'
+              : 'bg-slate-100/80 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10'
           }`}
         >
           <Search className="w-4 h-4" /> Buscar en YouTube
@@ -287,10 +342,10 @@ export const MusicSubmoduleView: React.FC<MusicSubmoduleViewProps> = ({ onBackTo
             setActiveTab('playlists');
             setSelectedPlaylist(null);
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all active:scale-95 flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'playlists' || selectedPlaylist
-              ? 'bg-rose-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm'
+              : 'bg-slate-100/80 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10'
           }`}
         >
           <ListMusic className="w-4 h-4" /> Playlists ({playlists.length})
@@ -301,10 +356,10 @@ export const MusicSubmoduleView: React.FC<MusicSubmoduleViewProps> = ({ onBackTo
             setActiveTab('favorites');
             setSelectedPlaylist(null);
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+          className={`px-4 py-2 rounded-full text-xs font-bold transition-all active:scale-95 flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'favorites'
-              ? 'bg-rose-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 shadow-sm'
+              : 'bg-slate-100/80 dark:bg-white/[0.05] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10'
           }`}
         >
           <Heart className="w-4 h-4" /> Favoritos ({favorites.length})
