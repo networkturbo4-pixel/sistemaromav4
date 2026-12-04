@@ -55,8 +55,10 @@ export function drawInfiniteBackground(
   const offsetX = vpt[4] || 0;
   const offsetY = vpt[5] || 0;
 
+  const dpr = typeof canvas.getRetinaScaling === 'function' ? canvas.getRetinaScaling() : 1;
+
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   // Base fill
   const baseBg =
@@ -985,6 +987,7 @@ export function renderAiBlueprintOnCanvas(
         strokeWidth: 1,
         rx: 10,
         ry: 10,
+        objectCaching: false,
         shadow: new fabric.Shadow({ color: 'rgba(0,0,0,0.12)', blur: 14, offsetY: 6 }),
       });
       const tape = new fabric.Rect({
@@ -996,6 +999,7 @@ export function renderAiBlueprintOnCanvas(
         opacity: 0.85,
         top: 0,
         left: size / 2 - 26,
+        objectCaching: false,
       });
       const stickyText = new fabric.Textbox(n.label, {
         width: size - 32,
@@ -1006,6 +1010,7 @@ export function renderAiBlueprintOnCanvas(
         top: 26,
         left: 16,
         splitByGrapheme: true,
+        objectCaching: false,
       });
       const group = new fabric.Group([bgRect, tape, stickyText], {
         left: x,
@@ -1013,6 +1018,7 @@ export function renderAiBlueprintOnCanvas(
         originX: 'center',
         originY: 'center',
         subTargetCheck: true,
+        objectCaching: false,
       });
       group.wbId = generateWbId('sticky');
       group.isSticky = true;

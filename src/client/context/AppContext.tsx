@@ -1053,10 +1053,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Helper de llamadas API con Token Multitenant
   const apiFetch = useCallback(
     async <T = any>(url: string, options: RequestInit = {}): Promise<T> => {
+      const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
       const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...((options.headers as Record<string, string>) || {}),
       };
+      if (isFormData) {
+        delete headers['Content-Type'];
+      }
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }

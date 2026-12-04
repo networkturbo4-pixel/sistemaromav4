@@ -369,6 +369,10 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
         fabric.util.enlivenObjects([op.payload], (enlivened: any[]) => {
           const obj = enlivened?.[0];
           if (obj) {
+            if (obj.isSticky || obj.wbType === 'mindmap') {
+              obj.set({ objectCaching: false });
+              obj.getObjects?.().forEach((child: any) => child.set?.({ objectCaching: false }));
+            }
             const existing = findObjectByWbId(canvas, op.wbId || obj.wbId);
             if (existing) {
               canvas.remove(existing);
@@ -488,10 +492,11 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
       group.stickyText || objs.find((o: any) => o.type === 'textbox' || o.type === 'text');
     const tape = objs.find((o: any) => o !== bgRect && o !== stickyText);
 
-    if (bgRect) bgRect.set({ fill: colorOpt.bg, stroke: colorOpt.border });
-    if (stickyText) stickyText.set({ fill: colorOpt.text });
-    if (tape && colorOpt.tape) tape.set({ fill: colorOpt.tape });
+    if (bgRect) bgRect.set({ fill: colorOpt.bg, stroke: colorOpt.border, objectCaching: false });
+    if (stickyText) stickyText.set({ fill: colorOpt.text, objectCaching: false });
+    if (tape && colorOpt.tape) tape.set({ fill: colorOpt.tape, objectCaching: false });
 
+    group.set({ objectCaching: false, dirty: true });
     group.setCoords();
     canvas.requestRenderAll();
     realtime.sendCanvasOp({
@@ -519,13 +524,16 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
           textObj.set({
             text: newText.trim() === '' ? (inlineEditor.kind === 'mindmap' ? 'Idea' : 'Nota...') : newText,
             ...(inlineEditor.kind === 'sticky' ? { fill: colorOpt.text } : {}),
+            objectCaching: false,
           });
+          textObj.initDimensions?.();
         }
         if (inlineEditor.kind === 'sticky') {
-          if (bgRect) bgRect.set({ fill: colorOpt.bg, stroke: colorOpt.border });
-          if (tape && colorOpt.tape) tape.set({ fill: colorOpt.tape });
+          if (bgRect) bgRect.set({ fill: colorOpt.bg, stroke: colorOpt.border, objectCaching: false });
+          if (tape && colorOpt.tape) tape.set({ fill: colorOpt.tape, objectCaching: false });
         }
 
+        group.set({ objectCaching: false, dirty: true });
         group.setCoords();
         canvas.requestRenderAll();
         realtime.sendCanvasOp({
@@ -687,6 +695,10 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
         canvas.loadFromJSON(json, () => {
           canvas.getObjects().forEach((o: any) => {
             ensureObjectId(o);
+            if (o.isSticky || o.wbType === 'mindmap') {
+              o.set({ objectCaching: false });
+              o.getObjects?.().forEach((child: any) => child.set?.({ objectCaching: false }));
+            }
             if (readOnly) {
               o.selectable = false;
               o.evented = false;
@@ -1084,6 +1096,7 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
       strokeWidth: 1,
       rx: 10,
       ry: 10,
+      objectCaching: false,
       shadow: new fabric.Shadow({ color: 'rgba(0,0,0,0.12)', blur: 14, offsetX: 2, offsetY: 6 }),
     });
     const tape = new fabric.Rect({
@@ -1095,6 +1108,7 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
       opacity: 0.85,
       top: 0,
       left: size / 2 - 26,
+      objectCaching: false,
     });
     const stickyText = new fabric.Textbox('Escribe tu nota aquí...', {
       width: size - 32,
@@ -1106,6 +1120,7 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
       left: 16,
       textAlign: 'left',
       splitByGrapheme: true,
+      objectCaching: false,
     });
 
     const group = new fabric.Group([bgRect, tape, stickyText], {
@@ -1114,6 +1129,7 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
       originX: 'center',
       originY: 'center',
       subTargetCheck: true,
+      objectCaching: false,
     });
     group.wbId = generateWbId('sticky');
     group.isSticky = true;
@@ -2817,9 +2833,16 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
                 <div className="relative">
                   <button
                     type="button"
-                    onClick={() => addStickyNote(selectedStickyColor)}
+                    onClick={() => {
+                      setShowShapesDropdown(false);
+                      setShowFramesDropdown(false);
+                      addStickyNote(selectedStickyColor);
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
+                      setShowShapesDropdown(false);
+                      setShowFramesDropdown(false);
+                      setShowStickersModal(false);
                       setShowStickyPalette(!showStickyPalette);
                     }}
                     className="p-2.5 rounded-xl text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer flex items-center gap-1"
@@ -2828,24 +2851,6 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
                     <StickyNote className="w-4 h-4" />
                     <span className={`w-2 h-2 rounded-full ${selectedStickyColor.dotColor}`} />
                   </button>
-                  {showStickyPalette && (
-                    <div onMouseLeave={() => setShowStickyPalette(false)} className="absolute bottom-full left-0 mb-2 w-44 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl z-50 p-2 space-y-1">
-                      {STICKY_COLORS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedStickyColor(opt);
-                            addStickyNote(opt);
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2 cursor-pointer"
-                        >
-                          <span className="w-3.5 h-3.5 rounded-md border" style={{ backgroundColor: opt.bg }} />
-                          <span>{opt.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 {/* Conector Inteligente [A] */}
@@ -2873,50 +2878,43 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
                 </button>
 
                 {/* Formas */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowShapesDropdown(!showShapesDropdown)}
-                    className="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center gap-0.5"
-                    title="Formas [R, Q, C]"
-                  >
-                    <Square className="w-4 h-4" />
-                    <ChevronDown className="w-3 h-3 opacity-60" />
-                  </button>
-                  {showShapesDropdown && (
-                    <div onMouseLeave={() => setShowShapesDropdown(false)} className="absolute bottom-full left-0 mb-2 w-52 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 p-2 space-y-1">
-                      <button type="button" onClick={() => addShape('rect')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-between cursor-pointer"><span className="flex items-center gap-2"><Square className="w-4 h-4 text-purple-600" /> Rectángulo</span><span className="text-[10px] font-mono text-slate-400">R</span></button>
-                      <button type="button" onClick={() => addShape('square')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-between cursor-pointer"><span className="flex items-center gap-2"><Square className="w-4 h-4 text-indigo-600" /> Cuadrado</span><span className="text-[10px] font-mono text-slate-400">Q</span></button>
-                      <button type="button" onClick={() => addShape('circle')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-between cursor-pointer"><span className="flex items-center gap-2"><Circle className="w-4 h-4 text-emerald-600" /> Círculo</span><span className="text-[10px] font-mono text-slate-400">C</span></button>
-                      <button type="button" onClick={() => addShape('triangle')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2 cursor-pointer"><Triangle className="w-4 h-4 text-amber-600" /> Triángulo</button>
-                      <button type="button" onClick={() => addShape('diamond')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2 cursor-pointer"><Diamond className="w-4 h-4 text-pink-600" /> Rombo</button>
-                      <button type="button" onClick={() => addShape('arrow')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2 cursor-pointer"><MoveRight className="w-4 h-4 text-cyan-600" /> Flecha Libre</button>
-                      <button type="button" onClick={() => addShape('line')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2 cursor-pointer"><Minus className="w-4 h-4 text-slate-500" /> Línea</button>
-                      <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700 grid grid-cols-2 gap-1">
-                        {(['soft', 'solid-white', 'outline', 'solid-color'] as ShapeFillMode[]).map((m) => (
-                          <button key={m} type="button" onClick={() => setShapeFillMode(m)} className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${shapeFillMode === m ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
-                            {m === 'soft' ? 'Suave' : m === 'solid-white' ? 'Blanco' : m === 'outline' ? 'Borde' : 'Sólido'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFramesDropdown(false);
+                    setShowStickyPalette(false);
+                    setShowStickersModal(false);
+                    setShowShapesDropdown(!showShapesDropdown);
+                  }}
+                  className={`p-2.5 rounded-xl transition cursor-pointer flex items-center gap-0.5 ${
+                    showShapesDropdown
+                      ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  title="Formas [R, Q, C]"
+                >
+                  <Square className="w-4 h-4" />
+                  <ChevronDown className="w-3 h-3 opacity-60" />
+                </button>
 
                 {/* Marcos Contenedores */}
-                <div className="relative">
-                  <button type="button" onClick={() => setShowFramesDropdown(!showFramesDropdown)} className="p-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" title="Marcos Contenedores (Frames)">
-                    <Columns className="w-4 h-4" />
-                  </button>
-                  {showFramesDropdown && (
-                    <div onMouseLeave={() => setShowFramesDropdown(false)} className="absolute bottom-full left-0 mb-2 w-48 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl z-50 p-2 space-y-1">
-                      <button type="button" onClick={() => addFrame('16:9')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer">Presentación (16:9)</button>
-                      <button type="button" onClick={() => addFrame('1:1')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer">Post Cuadrado (1:1)</button>
-                      <button type="button" onClick={() => addFrame('9:16')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer">Story / Reel (9:16)</button>
-                      <button type="button" onClick={() => addFrame('a4')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer">Documento A4</button>
-                    </div>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShapesDropdown(false);
+                    setShowStickyPalette(false);
+                    setShowStickersModal(false);
+                    setShowFramesDropdown(!showFramesDropdown);
+                  }}
+                  className={`p-2.5 rounded-xl transition cursor-pointer ${
+                    showFramesDropdown
+                      ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/25'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  title="Marcos Contenedores (Frames)"
+                >
+                  <Columns className="w-4 h-4" />
+                </button>
 
                 <button type="button" onClick={() => setShowStickersModal(!showStickersModal)} className="p-2.5 rounded-xl text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer" title="Stickers y Badges [K]">
                   <SmilePlus className="w-4 h-4" />
@@ -2956,6 +2954,66 @@ export const WhiteboardEditorView: React.FC<WhiteboardEditorViewProps> = ({
                 )}
               </>
             )}
+          </div>
+        )}
+
+        {/* Popovers de Post-It, Formas y Marcos (fuera del contenedor overflow-x-auto para que nunca se recorten) */}
+        {!presentationFrames && !readOnly && showStickyPalette && (
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-40 w-48 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-700 shadow-2xl p-2 space-y-1 animate-scaleUp">
+            <div className="flex items-center justify-between px-2 py-1 border-b border-slate-100 dark:border-slate-800 mb-1">
+              <span className="text-[11px] font-extrabold text-slate-500 dark:text-slate-400">Color de Post-It</span>
+              <button type="button" onClick={() => setShowStickyPalette(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+            </div>
+            {STICKY_COLORS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setSelectedStickyColor(opt);
+                  addStickyNote(opt);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+              >
+                <span className="w-3.5 h-3.5 rounded-md border" style={{ backgroundColor: opt.bg, borderColor: opt.border }} />
+                <span>{opt.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!presentationFrames && !readOnly && showShapesDropdown && (
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-40 w-56 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-700 shadow-2xl p-2 space-y-1 animate-scaleUp">
+            <div className="flex items-center justify-between px-2 py-1 border-b border-slate-100 dark:border-slate-800 mb-1">
+              <span className="text-[11px] font-extrabold text-slate-500 dark:text-slate-400">Insertar Forma</span>
+              <button type="button" onClick={() => setShowShapesDropdown(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+            </div>
+            <button type="button" onClick={() => addShape('rect')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"><span className="flex items-center gap-2"><Square className="w-4 h-4 text-purple-600" /> Rectángulo</span><span className="text-[10px] font-mono text-slate-400">R</span></button>
+            <button type="button" onClick={() => addShape('square')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"><span className="flex items-center gap-2"><Square className="w-4 h-4 text-indigo-600" /> Cuadrado</span><span className="text-[10px] font-mono text-slate-400">Q</span></button>
+            <button type="button" onClick={() => addShape('circle')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"><span className="flex items-center gap-2"><Circle className="w-4 h-4 text-emerald-600" /> Círculo</span><span className="text-[10px] font-mono text-slate-400">C</span></button>
+            <button type="button" onClick={() => addShape('triangle')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"><Triangle className="w-4 h-4 text-amber-600" /> Triángulo</button>
+            <button type="button" onClick={() => addShape('diamond')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"><Diamond className="w-4 h-4 text-pink-600" /> Rombo</button>
+            <button type="button" onClick={() => addShape('arrow')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"><MoveRight className="w-4 h-4 text-cyan-600" /> Flecha Libre</button>
+            <button type="button" onClick={() => addShape('line')} className="w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"><Minus className="w-4 h-4 text-slate-500" /> Línea</button>
+            <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-1">
+              {(['soft', 'solid-white', 'outline', 'solid-color'] as ShapeFillMode[]).map((m) => (
+                <button key={m} type="button" onClick={() => setShapeFillMode(m)} className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${shapeFillMode === m ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                  {m === 'soft' ? 'Suave' : m === 'solid-white' ? 'Blanco' : m === 'outline' ? 'Borde' : 'Sólido'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!presentationFrames && !readOnly && showFramesDropdown && (
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-40 w-52 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-700 shadow-2xl p-2 space-y-1 animate-scaleUp">
+            <div className="flex items-center justify-between px-2 py-1 border-b border-slate-100 dark:border-slate-800 mb-1">
+              <span className="text-[11px] font-extrabold text-slate-500 dark:text-slate-400">Marco Contenedor</span>
+              <button type="button" onClick={() => setShowFramesDropdown(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+            </div>
+            <button type="button" onClick={() => addFrame('16:9')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">Presentación (16:9)</button>
+            <button type="button" onClick={() => addFrame('1:1')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">Post Cuadrado (1:1)</button>
+            <button type="button" onClick={() => addFrame('9:16')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">Story / Reel (9:16)</button>
+            <button type="button" onClick={() => addFrame('a4')} className="w-full px-3 py-1.5 rounded-lg text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">Documento A4</button>
           </div>
         )}
 
