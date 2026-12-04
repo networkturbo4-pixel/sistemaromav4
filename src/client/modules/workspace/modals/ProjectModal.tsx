@@ -627,7 +627,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 text-xs">
                 <Folder className="w-4 h-4 text-amber-500 fill-amber-500/20" />
-                Carpeta de Google Drive para este Proyecto
+                {editingProject.id
+                  ? 'Carpeta de Google Drive del Proyecto'
+                  : 'Carpeta contenedora en Google Drive'}
               </label>
               <button
                 type="button"
@@ -635,7 +637,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
-                <span>{editingProject.driveFolderId ? 'Cambiar Carpeta' : 'Asignar Carpeta'}</span>
+                <span>{editingProject.driveFolderId ? 'Cambiar Carpeta' : 'Elegir Carpeta'}</span>
               </button>
             </div>
 
@@ -650,7 +652,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                       {editingProject.driveFolderName || 'Carpeta asignada'}
                     </p>
                     <p className="text-[10px] text-slate-400">
-                      Todos los artes, reels y entregables de este proyecto se guardarán aquí.
+                      {editingProject.id
+                        ? 'Todos los meses, artes y entregables de este proyecto se guardan aquí.'
+                        : `Al guardar, se creará automáticamente "${editingProject.name?.trim() || 'Nombre del Proyecto'}" aquí dentro y luego cada mes (Mes Año).`}
                     </p>
                   </div>
                 </div>

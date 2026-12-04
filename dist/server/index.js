@@ -1666,14 +1666,42 @@ app.get('/api/workspace/projects', auth_1.requireAuth, (0, auth_1.requirePermiss
         res.status(500).json({ error: err.message });
     }
 });
-// Crear proyecto de workspace vinculado a OS
+// Crear proyecto de workspace vinculado a OS (y crear carpeta del proyecto en Google Drive)
 app.post('/api/workspace/projects', auth_1.requireAuth, (0, auth_1.requirePermission)('workspace.social.manage'), async (req, res) => {
     try {
+        const tenantId = req.auth.tenant.id;
+        let driveFolderId = String(req.body.driveFolderId || '').trim();
+        let driveFolderName = String(req.body.driveFolderName || '').trim();
+        let driveFolderLink = String(req.body.driveFolderLink || '').trim();
+        let driveFoldersCreated = false;
+        // Al crear el proyecto, si Drive está conectado, crear automáticamente una carpeta
+        // con el nombre del proyecto dentro de la carpeta contenedora elegida (o raíz de Drive)
+        if (googleDriveService_1.googleDriveService.isReady()) {
+            const parentFolderId = driveFolderId || googleDriveService_1.googleDriveService.getRootFolderId();
+            if (parentFolderId) {
+                try {
+                    const projectFolderTitle = String(req.body.name || req.body.brandName || 'Proyecto').trim();
+                    const projectFolder = await googleDriveService_1.googleDriveService.createFolder(projectFolderTitle, parentFolderId);
+                    driveFolderId = projectFolder.id;
+                    driveFolderName = projectFolder.name;
+                    driveFolderLink =
+                        projectFolder.webViewLink ||
+                            `https://drive.google.com/drive/folders/${projectFolder.id}`;
+                    driveFoldersCreated = true;
+                }
+                catch (driveErr) {
+                    console.error('[Drive] Error creando carpeta del proyecto:', driveErr);
+                }
+            }
+        }
         const created = await db_1.db.createWorkspaceProject({
             ...req.body,
-            tenantId: req.auth.tenant.id,
+            tenantId,
+            driveFolderId,
+            driveFolderName,
+            driveFolderLink,
         });
-        res.status(201).json({ project: created });
+        res.status(201).json({ project: created, driveFoldersCreated });
     }
     catch (err) {
         res.status(500).json({ error: err.message });
@@ -1746,16 +1774,48 @@ app.post('/api/workspace/months', auth_1.requireAuth, (0, auth_1.requirePermissi
             'POST TERMINADOS',
             'REFERENCIAS',
         ];
+        const MONTH_NAMES_ES = [
+            'Enero',
+            'Febrero',
+            'Marzo',
+            'Abril',
+            'Mayo',
+            'Junio',
+            'Julio',
+            'Agosto',
+            'Septiembre',
+            'Octubre',
+            'Noviembre',
+            'Diciembre',
+        ];
+        const resolvedMonth = Number(month) || new Date().getMonth() + 1;
+        const resolvedYear = Number(year) || new Date().getFullYear();
+        const defaultMonthLabel = `${MONTH_NAMES_ES[resolvedMonth - 1] || `Mes ${resolvedMonth}`} ${resolvedYear}`;
+        const resolvedMonthName = name && String(name).trim() ? String(name).trim() : defaultMonthLabel;
         let driveFolderId = '';
         let driveFolderName = '';
         let driveFolderLink = '';
-        let driveSubfolders = DEFAULT_SUBFOLDERS.map((name) => ({ name }));
-        // Si Google Drive está configurado, crear la carpeta del mes y las 7 subcarpetas
+        let driveSubfolders = DEFAULT_SUBFOLDERS.map((sfName) => ({ name: sfName }));
+        // Si Google Drive está configurado, crear la carpeta del mes dentro de la carpeta del proyecto
         if (googleDriveService_1.googleDriveService.isReady()) {
             try {
-                const parentFolderId = project?.driveFolderId || googleDriveService_1.googleDriveService.getRootFolderId();
-                const folderName = name || `Mes ${month} ${year}`;
-                const monthFolder = await googleDriveService_1.googleDriveService.createFolder(folderName, parentFolderId);
+                let parentFolderId = project?.driveFolderId || '';
+                // Si el proyecto aún no tenía carpeta propia en Drive, crearla primero con el nombre del proyecto
+                if (!parentFolderId && project) {
+                    const rootId = googleDriveService_1.googleDriveService.getRootFolderId();
+                    if (rootId) {
+                        const projFolder = await googleDriveService_1.googleDriveService.createFolder(String(project.name || project.brandName || 'Proyecto').trim(), rootId);
+                        parentFolderId = projFolder.id;
+                        await db_1.db.updateWorkspaceProject(project.id, tenantId, {
+                            driveFolderId: projFolder.id,
+                            driveFolderName: projFolder.name,
+                            driveFolderLink: projFolder.webViewLink ||
+                                `https://drive.google.com/drive/folders/${projFolder.id}`,
+                        });
+                    }
+                }
+                parentFolderId = parentFolderId || googleDriveService_1.googleDriveService.getRootFolderId() || '';
+                const monthFolder = await googleDriveService_1.googleDriveService.createFolder(resolvedMonthName, parentFolderId || undefined);
                 driveFolderId = monthFolder.id;
                 driveFolderName = monthFolder.name;
                 driveFolderLink = monthFolder.webViewLink || `https://drive.google.com/drive/folders/${monthFolder.id}`;
@@ -1782,9 +1842,9 @@ app.post('/api/workspace/months', auth_1.requireAuth, (0, auth_1.requirePermissi
         }
         const created = await db_1.db.createWorkspaceMonth(tenantId, {
             projectId,
-            name: name || `Mes ${month} ${year}`,
-            month: Number(month) || new Date().getMonth() + 1,
-            year: Number(year) || new Date().getFullYear(),
+            name: resolvedMonthName,
+            month: resolvedMonth,
+            year: resolvedYear,
             startDate,
             endDate,
             status: status || 'pending',
