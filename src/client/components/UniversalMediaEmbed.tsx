@@ -162,6 +162,13 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
 
   // 1. Explicit Image check
   if (resolvedMode === 'image' && fallbackStep !== 'error') {
+    // Para imágenes alojadas en Google Drive (/api/drive/stream/:id), usar miniatura HD en caché RAM (?size=1600)
+    // para carga instantánea (~100KB vs 15MB) sin perder nitidez en pantalla; fallback automático al stream original.
+    const fastDriveImgUrl =
+      driveId && fallbackStep !== 'original'
+        ? `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=${thumbnail ? 1200 : 1600}`
+        : trimmed;
+
     return (
       <div
         onClick={onClick}
@@ -170,9 +177,17 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
         } ${className}`}
       >
         <img
-          src={trimmed}
+          src={fastDriveImgUrl}
           alt={alt}
-          onError={() => setFallbackStep('error')}
+          loading="lazy"
+          decoding="async"
+          onError={() => {
+            if (driveId && fallbackStep !== 'original') {
+              setFallbackStep('original' as any);
+            } else {
+              setFallbackStep('error');
+            }
+          }}
           style={{ maxHeight: `${maxHeightPx}px` }}
           className={
             mediaClassName ||

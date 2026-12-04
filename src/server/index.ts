@@ -1641,10 +1641,11 @@ app.get('/api/public/workspace/months/:token/comments', async (req: Request, res
       return res.status(404).json({ error: 'Grilla no encontrada' });
     }
     res.json({
-      posts: monthData.posts.map((p) => {
+      posts: monthData.posts.map((p, idx) => {
         const enriched = enrichPublicPost(p);
         return {
           id: enriched.id,
+          orderIndex: typeof enriched.orderIndex === 'number' ? enriched.orderIndex : idx,
           status: enriched.status,
           activeMediaStage: enriched.activeMediaStage,
           hasPendingReferenceMilestones: enriched.hasPendingReferenceMilestones,

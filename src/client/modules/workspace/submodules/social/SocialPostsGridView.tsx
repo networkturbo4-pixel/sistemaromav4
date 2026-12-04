@@ -51,11 +51,12 @@ const PostGridCardImage: React.FC<PostGridCardImageProps> = ({
 }) => {
   const [hasError, setHasError] = useState(false);
   const [fallbackToThumb, setFallbackToThumb] = useState(false);
+  const [useOriginalImg, setUseOriginalImg] = useState(false);
   const [isPlayingVideo, setIsPlayingVideo] = useState(false);
 
   const driveId = extractDriveStreamId(src);
   const isVideo = isLikelyVideoMedia(src, fileName, format);
-  const thumbUrl = driveId ? `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=640` : null;
+  const thumbUrl = driveId ? `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=800` : null;
   const videoStreamUrl = driveId ? `/api/drive/stream/${encodeURIComponent(driveId)}` : src;
 
   if (!src || hasError) {
@@ -164,10 +165,14 @@ const PostGridCardImage: React.FC<PostGridCardImageProps> = ({
 
   return (
     <img
-      src={src}
+      src={thumbUrl && !useOriginalImg ? thumbUrl : src}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       onError={() => {
-        if (thumbUrl && !fallbackToThumb) {
+        if (thumbUrl && !useOriginalImg) {
+          setUseOriginalImg(true);
+        } else if (thumbUrl && !fallbackToThumb) {
           setFallbackToThumb(true);
         } else {
           setHasError(true);

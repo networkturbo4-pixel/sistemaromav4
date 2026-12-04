@@ -286,6 +286,7 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
         const fresh: {
           posts?: Array<{
             id: string;
+            orderIndex?: number;
             status: string;
             activeMediaStage?: 'reference' | 'final_art';
             hasPendingReferenceMilestones?: boolean;
@@ -297,6 +298,20 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
         let hasNewComments = false;
         let hasUpdates = false;
         let latestNewComment: { author: string; text: string; postTitle?: string } | null = null;
+
+        const freshOrderMap = new Map<string, number>();
+        fresh.posts.forEach((fp, idx) => {
+          freshOrderMap.set(fp.id, typeof fp.orderIndex === 'number' ? fp.orderIndex : idx);
+        });
+
+        const currentOrderKey = data.posts.map((p) => p.id).join(',');
+        const freshOrderKey = fresh.posts
+          .filter((fp) => data.posts.some((p) => p.id === fp.id))
+          .map((fp) => fp.id)
+          .join(',');
+        if (freshOrderKey && freshOrderKey !== currentOrderKey) {
+          hasUpdates = true;
+        }
 
         const freshById = new Map(fresh.posts.map((p) => [p.id, p]));
 
@@ -333,20 +348,26 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
         if ((hasNewComments || hasUpdates) && initialLoadDoneRef.current) {
           setData((prev) => {
             if (!prev) return prev;
+            const nextPosts = prev.posts.map((p) => {
+              const fp = freshById.get(p.id);
+              if (!fp) return p;
+              return {
+                ...p,
+                status: fp.status || p.status,
+                activeMediaStage: fp.activeMediaStage ?? p.activeMediaStage,
+                hasPendingReferenceMilestones:
+                  fp.hasPendingReferenceMilestones ?? p.hasPendingReferenceMilestones,
+                comments: fp.comments || p.comments,
+              };
+            });
+            nextPosts.sort((a, b) => {
+              const oa = freshOrderMap.get(a.id) ?? 9999;
+              const ob = freshOrderMap.get(b.id) ?? 9999;
+              return oa - ob;
+            });
             return {
               ...prev,
-              posts: prev.posts.map((p) => {
-                const fp = freshById.get(p.id);
-                if (!fp) return p;
-                return {
-                  ...p,
-                  status: fp.status || p.status,
-                  activeMediaStage: fp.activeMediaStage ?? p.activeMediaStage,
-                  hasPendingReferenceMilestones:
-                    fp.hasPendingReferenceMilestones ?? p.hasPendingReferenceMilestones,
-                  comments: fp.comments || p.comments,
-                };
-              }),
+              posts: nextPosts,
             };
           });
 
@@ -853,7 +874,7 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-slate-800/80 mb-5">
             <div className="flex items-center gap-3 flex-wrap min-w-0">
               <span className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-slate-900 dark:text-white tabular-nums">
-                {currentPost?.code || `Post ${String(currentPostIndex + 1).padStart(2, '0')}`}
+                {`Post ${String(currentPostIndex + 1).padStart(2, '0')}`}
               </span>
 
               {/* Badge de Fecha */}
@@ -1315,7 +1336,7 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-lg font-black text-slate-900 dark:text-white uppercase">
-                {currentPost?.code || `POST ${String(currentPostIndex + 1).padStart(2, '0')}`}
+                {`POST ${String(currentPostIndex + 1).padStart(2, '0')}`}
               </span>
 
               {/* Badge de Fecha Móvil */}
