@@ -1193,7 +1193,8 @@ router.post('/batch', auth_1.requireAuth, (0, auth_1.requirePermission)('drive.u
 });
 // Caché ligero en memoria para miniaturas públicas (evita llamadas repetidas a Drive)
 const thumbnailCache = new Map();
-const THUMB_CACHE_MAX = 120;
+const inFlightThumbnails = new Map();
+const THUMB_CACHE_MAX = 250;
 const THUMB_CACHE_TTL_MS = 30 * 60 * 1000; // 30 min
 function getCachedThumb(key) {
     const entry = thumbnailCache.get(key);
@@ -1358,7 +1359,16 @@ router.get('/thumbnail/:id', async (req, res) => {
             return;
         }
         await ensureDriveConfigForTenant(file.tenantId);
-        const thumb = await googleDriveService_1.googleDriveService.fetchHighResThumbnail(file.googleFileId, size);
+        let pending = inFlightThumbnails.get(cacheKey);
+        if (!pending) {
+            pending = googleDriveService_1.googleDriveService
+                .fetchHighResThumbnail(file.googleFileId, size, file.thumbnailLink)
+                .finally(() => {
+                inFlightThumbnails.delete(cacheKey);
+            });
+            inFlightThumbnails.set(cacheKey, pending);
+        }
+        const thumb = await pending;
         if (!thumb) {
             res.status(404).json({ error: 'Miniatura no disponible.' });
             return;

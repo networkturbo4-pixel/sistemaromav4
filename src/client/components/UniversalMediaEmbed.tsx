@@ -79,7 +79,8 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
   const trimmed = (url || '').trim();
   const driveId = extractDriveStreamId(trimmed);
 
-  const [fallbackStep, setFallbackStep] = useState<'initial' | 'try_video' | 'error'>('initial');
+  const [fallbackStep, setFallbackStep] = useState<'initial' | 'original' | 'try_video' | 'error'>('initial');
+  const [imgLoadedUrl, setImgLoadedUrl] = useState<string | null>(null);
   const [driveMeta, setDriveMeta] = useState<DriveMediaMeta | null>(() =>
     driveId && driveMetaCache.has(driveId) ? driveMetaCache.get(driveId) || null : null
   );
@@ -102,6 +103,7 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
     }
 
     let cancelled = false;
+    setDriveMeta(null);
     setMetaLoading(true);
     fetch(`/api/drive/meta/${encodeURIComponent(driveId)}`)
       .then((res) => (res.ok ? res.json() : null))
@@ -134,16 +136,25 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
     );
   }
 
-  const effectiveFileName = fileName || driveMeta?.name;
+  const effectiveDriveMeta =
+    driveId && driveMeta?.id === driveId
+      ? driveMeta
+      : driveId && driveMetaCache.has(driveId)
+      ? driveMetaCache.get(driveId) || null
+      : null;
+
+  const isWaitingForMeta = Boolean(driveId && !driveMetaCache.has(driveId) && (metaLoading || effectiveDriveMeta === null));
+
+  const effectiveFileName = fileName || effectiveDriveMeta?.name;
   let resolvedMode = getInitialMediaMode(trimmed, effectiveFileName);
-  if (driveMeta?.mimeType) {
-    if (driveMeta.mimeType.startsWith('video/')) resolvedMode = 'video';
-    else if (driveMeta.mimeType.startsWith('image/')) resolvedMode = 'image';
+  if (effectiveDriveMeta?.mimeType) {
+    if (effectiveDriveMeta.mimeType.startsWith('video/')) resolvedMode = 'video';
+    else if (effectiveDriveMeta.mimeType.startsWith('image/')) resolvedMode = 'image';
   }
 
   // Mientras se consulta /api/drive/meta/:id (<2ms) para una URL sin extensión,
   // evitar montar <img> sobre un video de 50MB.
-  if (driveId && metaLoading && resolvedMode === 'unknown') {
+  if (driveId && isWaitingForMeta && resolvedMode === 'unknown') {
     const isVertical = formatHint === 'reel' || formatHint === 'story';
     return (
       <div
@@ -162,37 +173,49 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
 
   // 1. Explicit Image check
   if (resolvedMode === 'image' && fallbackStep !== 'error') {
-    // Para imágenes alojadas en Google Drive (/api/drive/stream/:id), usar miniatura HD en caché RAM (?size=1600)
-    // para carga instantánea (~100KB vs 15MB) sin perder nitidez en pantalla; fallback automático al stream original.
+    // Para imágenes alojadas en Google Drive (/api/drive/stream/:id), usar miniatura HD en caché RAM
+    // (800px en tarjetas, 1200px en visor principal, 1600px en zoom) para carga instantánea sin perder nitidez;
+    // fallback automático al stream original si fallara la miniatura.
+    const targetSize = thumbnail ? 800 : maxHeightPx > 700 ? 1600 : 1200;
     const fastDriveImgUrl =
       driveId && fallbackStep !== 'original'
-        ? `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=${thumbnail ? 1200 : 1600}`
+        ? `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=${targetSize}`
         : trimmed;
+    const isCurrentImgLoaded = imgLoadedUrl === fastDriveImgUrl;
 
     return (
       <div
         onClick={onClick}
         className={`relative flex items-center justify-center overflow-hidden bg-slate-900/5 dark:bg-slate-950/40 rounded-xl ${
-          onClick ? 'cursor-zoom-in' : ''
-        } ${className}`}
+          !isCurrentImgLoaded ? 'min-h-[260px]' : ''
+        } ${onClick ? 'cursor-zoom-in' : ''} ${className}`}
       >
+        {!isCurrentImgLoaded && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-100/80 dark:bg-slate-900/70 backdrop-blur-[1px] z-10 pointer-events-none">
+            <Loader2 className="w-6 h-6 text-indigo-500/80 animate-spin" />
+            <span className="text-[11px] font-medium text-slate-400">Cargando imagen...</span>
+          </div>
+        )}
         <img
+          key={fastDriveImgUrl}
           src={fastDriveImgUrl}
           alt={alt}
-          loading="lazy"
+          loading={thumbnail ? 'lazy' : 'eager'}
+          fetchPriority={thumbnail ? 'auto' : 'high'}
           decoding="async"
+          onLoad={() => setImgLoadedUrl(fastDriveImgUrl)}
           onError={() => {
             if (driveId && fallbackStep !== 'original') {
-              setFallbackStep('original' as any);
+              setFallbackStep('original');
             } else {
               setFallbackStep('error');
             }
           }}
           style={{ maxHeight: `${maxHeightPx}px` }}
-          className={
+          className={`${
             mediaClassName ||
             'max-w-full w-auto h-auto object-contain rounded-lg transition-transform duration-200 hover:scale-[1.01]'
-          }
+          } transition-opacity duration-200 ${isCurrentImgLoaded ? 'opacity-100' : 'opacity-0'}`}
         />
       </div>
     );
@@ -201,19 +224,20 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
   // 2. Video (directo o streaming de Drive) -> Reproductor propio del sistema
   if (resolvedMode === 'video' && fallbackStep !== 'error') {
     const posterUrl = driveId
-      ? driveMeta?.thumbnailUrl || `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=960`
+      ? effectiveDriveMeta?.thumbnailUrl || `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=960`
       : undefined;
-    const initialDurationSec = driveMeta?.durationMillis
-      ? driveMeta.durationMillis / 1000
+    const initialDurationSec = effectiveDriveMeta?.durationMillis
+      ? effectiveDriveMeta.durationMillis / 1000
       : null;
 
     return (
       <div className="relative flex items-center justify-center w-full">
         <SystemVideoPlayer
+          key={trimmed}
           src={trimmed}
           poster={posterUrl}
-          initialWidth={driveMeta?.width || null}
-          initialHeight={driveMeta?.height || null}
+          initialWidth={effectiveDriveMeta?.width || null}
+          initialHeight={effectiveDriveMeta?.height || null}
           initialDuration={initialDurationSec}
           formatHint={formatHint}
           autoPlay={autoplay}
@@ -356,6 +380,7 @@ export const UniversalMediaEmbed: React.FC<UniversalMediaEmbedProps> = ({
         } ${className}`}
       >
         <img
+          key={trimmed}
           src={trimmed}
           alt={alt}
           onError={() => setFallbackStep('try_video')}

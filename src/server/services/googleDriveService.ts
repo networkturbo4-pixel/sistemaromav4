@@ -672,36 +672,82 @@ export class GoogleDriveService {
     });
   }
 
+  private thumbLinkCache = new Map<string, { url: string; expiresAt: number }>();
+
   /**
    * Obtiene miniatura real de alta resolución (para .psd, .ai, .indd, .pdf, videos e imágenes)
    */
   public async fetchHighResThumbnail(
     fileId: string,
-    size = 1000
+    size = 1000,
+    knownThumbnailLink?: string
   ): Promise<{ buffer: Buffer; contentType: string } | null> {
     if (!this.isReady()) return null;
 
     try {
       const accessToken = await this.getAccessToken();
+
+      const tryFetchThumbUrl = async (rawUrl: string) => {
+        const sizedUrl = rawUrl.replace(/=s\d+.*$/, `=s${size}`);
+        const res = await fetch(sizedUrl, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        return {
+          buffer: Buffer.from(arr),
+          contentType: res.headers.get('content-type') || 'image/jpeg',
+        };
+      };
+
+      // 1. Intentar primero con el thumbnailLink en caché RAM o DB (evita una llamada extra a files.get)
+      const cachedLinkEntry = this.thumbLinkCache.get(fileId);
+      const fastCandidateUrl =
+        cachedLinkEntry && Date.now() < cachedLinkEntry.expiresAt
+          ? cachedLinkEntry.url
+          : knownThumbnailLink || undefined;
+
+      if (fastCandidateUrl) {
+        try {
+          const fastResult = await tryFetchThumbUrl(fastCandidateUrl);
+          if (fastResult) {
+            if (!cachedLinkEntry || Date.now() >= cachedLinkEntry.expiresAt) {
+              if (this.thumbLinkCache.size >= 300) {
+                const firstKey = this.thumbLinkCache.keys().next().value;
+                if (firstKey) this.thumbLinkCache.delete(firstKey);
+              }
+              this.thumbLinkCache.set(fileId, {
+                url: fastCandidateUrl,
+                expiresAt: Date.now() + 20 * 60 * 1000,
+              });
+            }
+            return fastResult;
+          }
+        } catch {
+          // Si falló o expiró, refrescar desde files.get
+        }
+        this.thumbLinkCache.delete(fileId);
+      }
+
+      // 2. Consultar metadata fresca en Google Drive
       const meta = await this.driveClient.files.get({
         fileId,
         fields: 'id, mimeType, thumbnailLink',
         supportsAllDrives: true,
       });
 
-      let thumbUrl = meta.data?.thumbnailLink;
-      if (thumbUrl) {
-        thumbUrl = thumbUrl.replace(/=s\d+.*$/, `=s${size}`);
-        const res = await fetch(thumbUrl, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        if (res.ok) {
-          const arr = await res.arrayBuffer();
-          return {
-            buffer: Buffer.from(arr),
-            contentType: res.headers.get('content-type') || 'image/jpeg',
-          };
+      const freshThumbUrl = meta.data?.thumbnailLink;
+      if (freshThumbUrl) {
+        if (this.thumbLinkCache.size >= 300) {
+          const firstKey = this.thumbLinkCache.keys().next().value;
+          if (firstKey) this.thumbLinkCache.delete(firstKey);
         }
+        this.thumbLinkCache.set(fileId, {
+          url: freshThumbUrl,
+          expiresAt: Date.now() + 20 * 60 * 1000,
+        });
+        const freshResult = await tryFetchThumbUrl(freshThumbUrl);
+        if (freshResult) return freshResult;
       }
 
       // Si es imagen directa y no devolvió thumbnailLink aún, usar alt=media

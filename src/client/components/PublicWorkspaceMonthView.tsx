@@ -173,12 +173,25 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
     return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false;
   });
 
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
+
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = (e: MediaQueryListEvent) => setIsDarkMode(e.matches);
     mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
+
+    const desktopMq = window.matchMedia('(min-width: 1024px)');
+    const onDesktopChange = (e: MediaQueryListEvent) => setIsDesktopViewport(e.matches);
+    setIsDesktopViewport(desktopMq.matches);
+    desktopMq.addEventListener?.('change', onDesktopChange);
+
+    return () => {
+      mq.removeEventListener?.('change', onChange);
+      desktopMq.removeEventListener?.('change', onDesktopChange);
+    };
   }, []);
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
@@ -404,9 +417,12 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
     return () => clearInterval(interval);
   }, [token, isUnlocked, data]);
 
-  // Selección de post inicial mediante hash (#post-4) o query param (?post=4)
+  const initialHashAppliedRef = useRef(false);
+
+  // Selección de post inicial mediante hash (#post-4) o query param (?post=4) una sola vez al cargar
   useEffect(() => {
-    if (!data?.posts?.length) return;
+    if (!data?.posts?.length || initialHashAppliedRef.current) return;
+    initialHashAppliedRef.current = true;
     const hash = window.location.hash;
     const hashMatch = hash.match(/#post-(\d+)/i);
     if (hashMatch) {
@@ -425,6 +441,57 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
       }
     }
   }, [data]);
+
+  // Escuchar cambios de hash del navegador (Atrás / Adelante)
+  useEffect(() => {
+    if (!data?.posts?.length) return;
+    const onHashChange = () => {
+      const hashMatch = window.location.hash.match(/#post-(\d+)/i);
+      if (hashMatch) {
+        const idx = parseInt(hashMatch[1], 10) - 1;
+        if (idx >= 0 && idx < data.posts.length) {
+          setCurrentPostIndex(idx);
+        }
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [data?.posts?.length]);
+
+  // Precargar en segundo plano el post siguiente y anterior para que el cambio entre posts sea instantáneo
+  useEffect(() => {
+    if (!isUnlocked || !data?.posts?.length) return;
+    const candidates = [currentPostIndex + 1, currentPostIndex - 1]
+      .filter((idx) => idx >= 0 && idx < data.posts.length)
+      .map((idx) => data.posts[idx]);
+
+    const timer = window.setTimeout(() => {
+      candidates.forEach((p) => {
+        const rawUrl =
+          p.activeMediaStage === 'reference' || p.hasPendingReferenceMilestones
+            ? p.referenceMediaUrl || p.finalArtMediaUrl
+            : p.finalArtMediaUrl || p.referenceMediaUrl;
+        const rawName =
+          p.activeMediaStage === 'reference' || p.hasPendingReferenceMilestones
+            ? p.referenceMediaName || p.finalArtMediaName
+            : p.finalArtMediaName || p.referenceMediaName;
+        if (!rawUrl) return;
+        const dId = extractDriveStreamId(rawUrl);
+        if (dId) {
+          const isVid = isLikelyVideoMedia(rawUrl, rawName, p.format);
+          const preloadImg = new Image();
+          preloadImg.decoding = 'async';
+          preloadImg.src = `/api/drive/thumbnail/${encodeURIComponent(dId)}?size=${isVid ? 960 : 1200}`;
+        } else if (!isLikelyVideoMedia(rawUrl, rawName, p.format)) {
+          const preloadImg = new Image();
+          preloadImg.decoding = 'async';
+          preloadImg.src = rawUrl;
+        }
+      });
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [isUnlocked, data?.posts, currentPostIndex]);
 
   const posts = data?.posts || [];
   const currentPost = posts[currentPostIndex] || null;
@@ -1063,22 +1130,25 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
 
                 {/* Visor de Arte/Video respetando proporciones reales */}
                 <div className="flex-1 flex items-center justify-center min-h-[440px] xl:min-h-[540px] bg-white dark:bg-slate-900 rounded-xl border border-slate-200/75 dark:border-slate-800 p-2 sm:p-4 overflow-hidden">
-                  <UniversalMediaEmbed
-                    url={currentMediaUrl}
-                    fileName={currentMediaName}
-                    formatHint={currentPost.format}
-                    maxHeightPx={540}
-                    alt={currentPost.title}
-                    className="w-full"
-                    seekToSeconds={seekToSeconds}
-                    onTimestampComment={handleTimestampComment}
-                    onClick={() => {
-                      if (currentMediaUrl) {
-                        setZoomImageUrl(currentMediaUrl);
-                        setIsZoomOpen(true);
-                      }
-                    }}
-                  />
+                  {isDesktopViewport && (
+                    <UniversalMediaEmbed
+                      key={`desktop-${currentPost.id}-${activeMediaTab}-${currentMediaUrl || ''}`}
+                      url={currentMediaUrl}
+                      fileName={currentMediaName}
+                      formatHint={currentPost.format}
+                      maxHeightPx={540}
+                      alt={currentPost.title}
+                      className="w-full"
+                      seekToSeconds={seekToSeconds}
+                      onTimestampComment={handleTimestampComment}
+                      onClick={() => {
+                        if (currentMediaUrl) {
+                          setZoomImageUrl(currentMediaUrl);
+                          setIsZoomOpen(true);
+                        }
+                      }}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -1502,23 +1572,26 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
 
                     {/* Visor de Arte/Video Móvil a ancho completo sin márgenes excesivos */}
                     <div className="w-full rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-950/60">
-                      <UniversalMediaEmbed
-                        url={currentMediaUrl}
-                        fileName={currentMediaName}
-                        formatHint={currentPost.format}
-                        maxHeightPx={760}
-                        alt={currentPost.title}
-                        className="w-full rounded-xl"
-                        mediaClassName="w-full h-auto block rounded-xl"
-                        seekToSeconds={seekToSeconds}
-                        onTimestampComment={handleTimestampComment}
-                        onClick={() => {
-                          if (currentMediaUrl) {
-                            setZoomImageUrl(currentMediaUrl);
-                            setIsZoomOpen(true);
-                          }
-                        }}
-                      />
+                      {!isDesktopViewport && (
+                        <UniversalMediaEmbed
+                          key={`mobile-${currentPost.id}-${activeMediaTab}-${currentMediaUrl || ''}`}
+                          url={currentMediaUrl}
+                          fileName={currentMediaName}
+                          formatHint={currentPost.format}
+                          maxHeightPx={680}
+                          alt={currentPost.title}
+                          className="w-full rounded-xl"
+                          mediaClassName="w-full h-auto block rounded-xl"
+                          seekToSeconds={seekToSeconds}
+                          onTimestampComment={handleTimestampComment}
+                          onClick={() => {
+                            if (currentMediaUrl) {
+                              setZoomImageUrl(currentMediaUrl);
+                              setIsZoomOpen(true);
+                            }
+                          }}
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -1898,10 +1971,10 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                         : post.referenceMediaName;
                       const thumbDriveId = extractDriveStreamId(rawThumbUrl);
                       const isThumbVideo = isLikelyVideoMedia(rawThumbUrl, rawThumbName, post.format);
-                      const thumbUrl =
-                        thumbDriveId && isThumbVideo
-                          ? `/api/drive/thumbnail/${encodeURIComponent(thumbDriveId)}?size=480`
-                          : rawThumbUrl;
+                      // Usar miniatura rápida en caché (?size=480) para CUALQUIER archivo de Drive (imágenes y videos)
+                      const thumbUrl = thumbDriveId
+                        ? `/api/drive/thumbnail/${encodeURIComponent(thumbDriveId)}?size=480`
+                        : rawThumbUrl;
                       const pStatusLabel = formatStatusSpanish(post.status);
                       const pBadgeStyle = getStatusBadgeStyle(post.status);
 
@@ -1925,6 +1998,15 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                               <img
                                 src={thumbUrl}
                                 alt={post.title}
+                                loading="lazy"
+                                decoding="async"
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  if (rawThumbUrl && !isThumbVideo && img.dataset.fallbackApplied !== '1') {
+                                    img.dataset.fallbackApplied = '1';
+                                    img.src = rawThumbUrl;
+                                  }
+                                }}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                               />
                             ) : (
@@ -1987,6 +2069,7 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
           </button>
           <div onClick={(e) => e.stopPropagation()} className="relative w-full max-w-5xl max-h-[90vh] flex items-center justify-center cursor-default">
             <UniversalMediaEmbed
+              key={`zoom-${zoomImageUrl || currentMediaUrl || ''}`}
               url={zoomImageUrl || currentMediaUrl || ''}
               fileName={zoomImageUrl === currentMediaUrl ? currentMediaName : undefined}
               formatHint={currentPost?.format}
