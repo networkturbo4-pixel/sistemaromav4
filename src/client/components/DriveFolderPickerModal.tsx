@@ -24,6 +24,8 @@ interface DriveFolderPickerModalProps {
   title?: string;
   subtitle?: string;
   usePortal?: boolean;
+  /** 'tenant' = bloqueado dentro de la carpeta del tenant actual; 'admin-global' = Mi Unidad completa de Google Drive (solo admins) */
+  scope?: 'tenant' | 'admin-global';
 }
 
 export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
@@ -34,6 +36,7 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
   title = 'Asignar Carpeta de Google Drive',
   subtitle = 'Selecciona o crea la carpeta donde se guardarán los archivos de este proyecto.',
   usePortal = true,
+  scope = 'tenant',
 }) => {
   const { token, toast } = useApp();
 
@@ -44,7 +47,9 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
 
   // Carpeta activa para navegar
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
-  const [activeFolderName, setActiveFolderName] = useState<string>('ROMA AGENCIA 2027');
+  const [activeFolderName, setActiveFolderName] = useState<string>(
+    scope === 'admin-global' ? 'Mi Unidad (Google Drive)' : 'ROMA AGENCIA 2027'
+  );
 
   // Carpeta seleccionada por el usuario (puede ser la carpeta activa o una seleccionada en la lista)
   const [selectedFolder, setSelectedFolder] = useState<{ id: string; name: string; webViewLink?: string } | null>(null);
@@ -54,8 +59,55 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingLoading, setCreatingLoading] = useState(false);
 
+  // Cargar carpetas en modo admin-global para un parentId dado (por defecto 'root' = Mi Unidad)
+  const loadAdminGlobalLevel = async (parentId: string) => {
+    setLoading(true);
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+      const res = await fetch(`/api/drive/admin/browse?parentId=${encodeURIComponent(parentId)}`, {
+        headers,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'No se pudo listar Google Drive.');
+      }
+      const data = await res.json();
+      const mapped: DriveFolder[] = (data.folders || []).map((f: any) => ({
+        id: f.id,
+        tenantId: 'global',
+        googleFolderId: f.id,
+        name: f.name,
+        parentGoogleFolderId: parentId,
+        webViewLink: f.webViewLink,
+        folderType: 'custom',
+        createdAt: '',
+        updatedAt: '',
+      }));
+
+      setFolders((prev) => {
+        const kept = prev.filter((item) => item.parentGoogleFolderId !== parentId);
+        return [...kept, ...mapped];
+      });
+    } catch (err: any) {
+      toast(err.message || 'Error al consultar carpetas de Google Drive', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Cargar carpetas y estado al abrir
   const loadPickerData = async () => {
+    if (scope === 'admin-global') {
+      setActiveFolderId(null);
+      setActiveFolderName('Mi Unidad (Google Drive)');
+      setFolders([]);
+      await loadAdminGlobalLevel('root');
+      return;
+    }
+
     setLoading(true);
     try {
       const headers = {
@@ -104,14 +156,25 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
       setNewFolderName('');
       setSearchQuery('');
     }
-  }, [isOpen]);
+  }, [isOpen, scope]);
 
-  const effectiveRootFolderId = connectionStatus?.rootFolderId || null;
+  // En modo admin-global, cargar subcarpetas al navegar dentro de una carpeta
+  useEffect(() => {
+    if (isOpen && scope === 'admin-global' && activeFolderId) {
+      loadAdminGlobalLevel(activeFolderId);
+    }
+  }, [activeFolderId, isOpen, scope]);
+
+  const effectiveRootFolderId =
+    scope === 'admin-global' ? 'root' : connectionStatus?.rootFolderId || null;
   const currentParentId = activeFolderId || effectiveRootFolderId;
 
   // Cadena de migas de pan (Breadcrumbs)
   const breadcrumbs = useMemo(() => {
-    const rootName = connectionStatus?.rootFolderName || 'ROMA AGENCIA 2027';
+    const rootName =
+      scope === 'admin-global'
+        ? 'Mi Unidad (Google Drive)'
+        : connectionStatus?.rootFolderName || 'ROMA AGENCIA 2027';
     const chain: Array<{ id: string | null; name: string }> = [{ id: null, name: rootName }];
     if (!activeFolderId || activeFolderId === effectiveRootFolderId) return chain;
 
@@ -160,7 +223,13 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
 
     setCreatingLoading(true);
     try {
-      const res = await fetch('/api/drive/folders', {
+      const endpoint = scope === 'admin-global' ? '/api/drive/admin/folders' : '/api/drive/folders';
+      const parentForNew =
+        scope === 'admin-global'
+          ? activeFolderId || 'root'
+          : activeFolderId || effectiveRootFolderId || undefined;
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -168,7 +237,7 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
         },
         body: JSON.stringify({
           name: newFolderName.trim(),
-          parentFolderId: activeFolderId || effectiveRootFolderId || undefined,
+          parentFolderId: parentForNew,
         }),
       });
 
@@ -179,15 +248,29 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
 
       const data = await res.json();
       const created = data.folder;
+      const normalizedCreated: DriveFolder =
+        scope === 'admin-global'
+          ? {
+              id: created.id,
+              tenantId: 'global',
+              googleFolderId: created.id,
+              name: created.name,
+              parentGoogleFolderId: parentForNew || 'root',
+              webViewLink: created.webViewLink,
+              folderType: 'custom',
+              createdAt: '',
+              updatedAt: '',
+            }
+          : created;
 
       toast(`Carpeta "${newFolderName}" creada con éxito`, 'success');
-      setFolders((prev) => [created, ...prev]);
+      setFolders((prev) => [normalizedCreated, ...prev]);
 
       // Seleccionar automáticamente la recién creada
       setSelectedFolder({
-        id: created.googleFolderId || created.id,
-        name: created.name,
-        webViewLink: created.webViewLink,
+        id: normalizedCreated.googleFolderId || normalizedCreated.id,
+        name: normalizedCreated.name,
+        webViewLink: normalizedCreated.webViewLink,
       });
 
       setIsCreatingNew(false);
@@ -212,7 +295,10 @@ export const DriveFolderPickerModal: React.FC<DriveFolderPickerModalProps> = ({
     } else if (effectiveRootFolderId) {
       onSelect({
         id: effectiveRootFolderId,
-        name: connectionStatus?.rootFolderName || 'ROMA AGENCIA 2027',
+        name:
+          scope === 'admin-global'
+            ? 'Mi Unidad (Google Drive)'
+            : connectionStatus?.rootFolderName || 'ROMA AGENCIA 2027',
       });
       onClose();
     }

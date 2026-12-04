@@ -810,6 +810,35 @@ export class GoogleDriveService {
   }
 
   /**
+   * Lista carpetas directamente dentro de un parentId de Google Drive (por defecto 'root' = Mi Unidad).
+   * Usado solo por administradores al asignar carpetas raíz para nuevos Tenants fuera de la carpeta actual.
+   */
+  public async listFoldersInParent(
+    parentId: string = 'root'
+  ): Promise<Array<{ id: string; name: string; webViewLink?: string; parents?: string[] }>> {
+    if (!this.isReady()) {
+      return [];
+    }
+
+    const safeParent = (parentId || 'root').replace(/'/g, "\\'");
+    const res = await this.driveClient.files.list({
+      q: `'${safeParent}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      fields: 'files(id, name, webViewLink, parents)',
+      pageSize: 200,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+      orderBy: 'name',
+    });
+
+    return (res.data.files || []).map((f: any) => ({
+      id: f.id,
+      name: f.name,
+      webViewLink: f.webViewLink || `https://drive.google.com/drive/folders/${f.id}`,
+      parents: f.parents || [],
+    }));
+  }
+
+  /**
    * Sincronización bidireccional: obtiene los IDs de archivos y carpetas no eliminados en Google Drive
    */
   public async getActiveItemsInRoot(): Promise<{

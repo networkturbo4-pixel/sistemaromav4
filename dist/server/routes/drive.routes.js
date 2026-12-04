@@ -497,6 +497,51 @@ router.get('/oauth/callback', async (req, res) => {
     }
 });
 // =============================================================================
+// 1B. EXPLORADOR GLOBAL DE GOOGLE DRIVE SOLO PARA ADMINISTRADORES DE TENANTS
+//     Permite elegir o crear carpetas en "Mi Unidad" (fuera de la carpeta actual)
+// =============================================================================
+router.get('/admin/browse', auth_1.requireAuth, (0, auth_1.requirePermission)('settings.tenants.manage'), async (req, res) => {
+    try {
+        await ensureDriveConfig(req);
+        if (!googleDriveService_1.googleDriveService.isReady()) {
+            res.status(503).json({ error: 'Google Drive no está configurado en el servidor.' });
+            return;
+        }
+        const parentId = String(req.query.parentId || 'root').trim() || 'root';
+        const folders = await googleDriveService_1.googleDriveService.listFoldersInParent(parentId);
+        res.json({ folders, parentId });
+    }
+    catch (err) {
+        res.status(500).json({ error: err.message || 'Error al listar carpetas de Google Drive.' });
+    }
+});
+router.post('/admin/folders', auth_1.requireAuth, (0, auth_1.requirePermission)('settings.tenants.manage'), async (req, res) => {
+    try {
+        const { name, parentFolderId } = req.body;
+        if (!name || !String(name).trim()) {
+            res.status(400).json({ error: 'El nombre de la carpeta es obligatorio.' });
+            return;
+        }
+        await ensureDriveConfig(req);
+        if (!googleDriveService_1.googleDriveService.isReady()) {
+            res.status(503).json({ error: 'Google Drive no está configurado en el servidor.' });
+            return;
+        }
+        const targetParent = String(parentFolderId || 'root').trim() || 'root';
+        const created = await googleDriveService_1.googleDriveService.createFolder(String(name).trim(), targetParent);
+        res.status(201).json({
+            folder: {
+                id: created.id,
+                name: created.name,
+                webViewLink: created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`,
+            },
+        });
+    }
+    catch (err) {
+        res.status(500).json({ error: err.message || 'Error al crear carpeta en Google Drive.' });
+    }
+});
+// =============================================================================
 // 2. LISTAR ARCHIVOS REGISTRADOS (CON SINCRONIZACIÓN BIDIRECCIONAL)
 // =============================================================================
 router.get('/files', auth_1.requireAuth, async (req, res) => {

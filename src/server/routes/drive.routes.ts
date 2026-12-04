@@ -562,6 +562,64 @@ router.get('/oauth/callback', async (req, res) => {
 });
 
 // =============================================================================
+// 1B. EXPLORADOR GLOBAL DE GOOGLE DRIVE SOLO PARA ADMINISTRADORES DE TENANTS
+//     Permite elegir o crear carpetas en "Mi Unidad" (fuera de la carpeta actual)
+// =============================================================================
+
+router.get(
+  '/admin/browse',
+  requireAuth,
+  requirePermission('settings.tenants.manage'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      await ensureDriveConfig(req);
+      if (!googleDriveService.isReady()) {
+        res.status(503).json({ error: 'Google Drive no está configurado en el servidor.' });
+        return;
+      }
+      const parentId = String(req.query.parentId || 'root').trim() || 'root';
+      const folders = await googleDriveService.listFoldersInParent(parentId);
+      res.json({ folders, parentId });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Error al listar carpetas de Google Drive.' });
+    }
+  }
+);
+
+router.post(
+  '/admin/folders',
+  requireAuth,
+  requirePermission('settings.tenants.manage'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { name, parentFolderId } = req.body;
+      if (!name || !String(name).trim()) {
+        res.status(400).json({ error: 'El nombre de la carpeta es obligatorio.' });
+        return;
+      }
+
+      await ensureDriveConfig(req);
+      if (!googleDriveService.isReady()) {
+        res.status(503).json({ error: 'Google Drive no está configurado en el servidor.' });
+        return;
+      }
+
+      const targetParent = String(parentFolderId || 'root').trim() || 'root';
+      const created = await googleDriveService.createFolder(String(name).trim(), targetParent);
+      res.status(201).json({
+        folder: {
+          id: created.id,
+          name: created.name,
+          webViewLink: created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`,
+        },
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || 'Error al crear carpeta en Google Drive.' });
+    }
+  }
+);
+
+// =============================================================================
 // 2. LISTAR ARCHIVOS REGISTRADOS (CON SINCRONIZACIÓN BIDIRECCIONAL)
 // =============================================================================
 

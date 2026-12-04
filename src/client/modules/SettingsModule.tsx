@@ -6720,8 +6720,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 ) : (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {!editingTenant
-                      ? 'Si no eliges una carpeta específica, se creará automáticamente una carpeta con el nombre del tenant en la raíz de Google Drive.'
-                      : 'Actualmente usa la carpeta raíz global de Google Drive.'}
+                      ? 'Por defecto se creará una carpeta independiente en "Mi Unidad" (fuera de Roma Agencia 2027). Solo administradores pueden cambiarla.'
+                      : 'Solo usuarios con acceso de administrador pueden cambiar la carpeta raíz de este tenant.'}
                   </p>
                 )}
 
@@ -6777,14 +6777,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           </form>
         </div>
 
-        {/* Selector de carpeta de Google Drive dentro del mismo top-layer del <dialog> */}
+        {/* Selector de carpeta de Google Drive (Mi Unidad global, solo admins) dentro del mismo top-layer del <dialog> */}
         <DriveFolderPickerModal
           isOpen={isTenantDrivePickerOpen}
           usePortal={false}
+          scope="admin-global"
           onClose={() => setIsTenantDrivePickerOpen(false)}
           currentSelectedId={tenantForm.driveRootFolderId}
-          title="Carpeta de Google Drive para el Tenant"
-          subtitle="Elige la carpeta donde se almacenarán todos los archivos, proyectos y entregas de este espacio de trabajo."
+          title="Carpeta de Google Drive para el Tenant (Mi Unidad)"
+          subtitle="Explora todo tu Google Drive fuera de la carpeta actual. Los usuarios de este tenant solo verán el contenido dentro de la carpeta elegida."
           onSelect={(folder) => {
             setTenantForm((prev) => ({
               ...prev,

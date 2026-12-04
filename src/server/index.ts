@@ -4518,15 +4518,16 @@ app.post(
       }
 
       // Resolver carpeta de Google Drive para el nuevo tenant usando la integración global única
+      // Por defecto se crea en 'root' (Mi Unidad) — FUERA de la carpeta del tenant actual (ej. Roma Agencia 2027)
       let finalDriveFolderId = String(driveRootFolderId || '').trim();
       let finalDriveFolderName = String(driveRootFolderName || '').trim();
 
       await ensureDriveConfigForTenant(req.auth?.tenant?.id);
       if (googleDriveService.isReady()) {
-        const shouldCreateSubfolder = createDriveSubfolder !== false;
-        const parentForTenant = finalDriveFolderId || googleDriveService.getRootFolderId() || '';
+        const shouldCreateSubfolder = createDriveSubfolder !== false || !finalDriveFolderId || finalDriveFolderId === 'root';
+        const parentForTenant = finalDriveFolderId || 'root';
 
-        if (parentForTenant && shouldCreateSubfolder) {
+        if (shouldCreateSubfolder) {
           try {
             const tenantFolder = await googleDriveService.createFolder(name.trim(), parentForTenant);
             finalDriveFolderId = tenantFolder.id;
