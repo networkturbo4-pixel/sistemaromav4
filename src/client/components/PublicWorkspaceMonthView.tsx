@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   MessageSquareWarning,
   Clock,
+  Edit3,
 } from 'lucide-react';
 import { UniversalMediaEmbed, extractDriveStreamId, isLikelyVideoMedia } from './UniversalMediaEmbed';
 
@@ -47,12 +48,16 @@ interface PublicPost {
   finalArtMediaName?: string;
   referenceMediaUrl?: string;
   referenceMediaName?: string;
+  activeMediaStage?: 'reference' | 'final_art';
+  hasPendingReferenceMilestones?: boolean;
   comments?: Array<{
     id: string;
     author: string;
     text: string;
     avatar?: string;
     createdAt: string;
+    completed?: boolean;
+    editedAt?: string;
   }>;
 }
 
@@ -158,7 +163,23 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
   const [currentPostIndex, setCurrentPostIndex] = useState(0);
   const [activeMediaTab, setActiveMediaTab] = useState<'ref' | 'final'>('final');
   const [copiedCopy, setCopiedCopy] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const saved = localStorage.getItem('roma-theme') || localStorage.getItem('theme');
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+    } catch {}
+    return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? false;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setIsDarkMode(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
   const [isZoomOpen, setIsZoomOpen] = useState(false);
   const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
 
@@ -174,6 +195,17 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
   const [isSendingComment, setIsSendingComment] = useState(false);
   const [commentAttachedImg, setCommentAttachedImg] = useState<string | null>(null);
   const [commentSuccessMsg, setCommentSuccessMsg] = useState(false);
+  const [myCommentIds, setMyCommentIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(`roma_my_comments_${token}`);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingCommentText, setEditingCommentText] = useState('');
+  const [isSavingCommentEdit, setIsSavingCommentEdit] = useState(false);
   const commentFileInputRef = useRef<HTMLInputElement | null>(null);
   const commentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -251,12 +283,19 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
       try {
         const res = await fetch(`/api/public/workspace/months/${encodeURIComponent(token)}/comments`);
         if (!res.ok) return;
-        const fresh: { posts?: Array<{ id: string; status: string; comments: PublicPost['comments'] }> } =
-          await res.json();
+        const fresh: {
+          posts?: Array<{
+            id: string;
+            status: string;
+            activeMediaStage?: 'reference' | 'final_art';
+            hasPendingReferenceMilestones?: boolean;
+            comments: PublicPost['comments'];
+          }>;
+        } = await res.json();
         if (!Array.isArray(fresh.posts)) return;
 
         let hasNewComments = false;
-        let hasStatusChange = false;
+        let hasUpdates = false;
         let latestNewComment: { author: string; text: string; postTitle?: string } | null = null;
 
         const freshById = new Map(fresh.posts.map((p) => [p.id, p]));
@@ -264,10 +303,16 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
         data.posts.forEach((existingPost) => {
           const fp = freshById.get(existingPost.id);
           if (!fp) return;
-          if (fp.status && fp.status !== existingPost.status) {
-            hasStatusChange = true;
+          if (
+            (fp.status && fp.status !== existingPost.status) ||
+            fp.activeMediaStage !== existingPost.activeMediaStage ||
+            fp.hasPendingReferenceMilestones !== existingPost.hasPendingReferenceMilestones
+          ) {
+            hasUpdates = true;
           }
+          const existingCommentsMap = new Map((existingPost.comments || []).map((c) => [c.id, c]));
           (fp.comments || []).forEach((c) => {
+            const prevC = existingCommentsMap.get(c.id);
             if (!knownCommentIdsRef.current.has(c.id)) {
               knownCommentIdsRef.current.add(c.id);
               hasNewComments = true;
@@ -276,11 +321,16 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                 text: c.text,
                 postTitle: existingPost.title || existingPost.code,
               };
+            } else if (
+              prevC &&
+              (Boolean(prevC.completed) !== Boolean(c.completed) || prevC.text !== c.text)
+            ) {
+              hasUpdates = true;
             }
           });
         });
 
-        if ((hasNewComments || hasStatusChange) && initialLoadDoneRef.current) {
+        if ((hasNewComments || hasUpdates) && initialLoadDoneRef.current) {
           setData((prev) => {
             if (!prev) return prev;
             return {
@@ -291,6 +341,9 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                 return {
                   ...p,
                   status: fp.status || p.status,
+                  activeMediaStage: fp.activeMediaStage ?? p.activeMediaStage,
+                  hasPendingReferenceMilestones:
+                    fp.hasPendingReferenceMilestones ?? p.hasPendingReferenceMilestones,
                   comments: fp.comments || p.comments,
                 };
               }),
@@ -380,6 +433,61 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
       : currentPost?.finalArtMediaName;
 
   const comments = currentPost?.comments || [];
+  const isFinalTabLocked = Boolean(
+    currentPost &&
+      (currentPost.activeMediaStage === 'reference' ||
+        currentPost.hasPendingReferenceMilestones ||
+        (!currentPost.finalArtMediaUrl && currentPost.referenceMediaUrl))
+  );
+
+  useEffect(() => {
+    if (!currentPost) return;
+    if (isFinalTabLocked) {
+      setActiveMediaTab('ref');
+    } else if (currentPost.activeMediaStage === 'final_art' && currentPost.finalArtMediaUrl) {
+      setActiveMediaTab('final');
+    }
+  }, [currentPost?.id, isFinalTabLocked, currentPost?.activeMediaStage]);
+
+  const handleSaveEditedComment = async (commentId: string) => {
+    if (!currentPost || !editingCommentText.trim()) return;
+    try {
+      setIsSavingCommentEdit(true);
+      const res = await fetch(
+        `/api/public/workspace/months/${encodeURIComponent(token)}/posts/${currentPost.id}/comments/${encodeURIComponent(commentId)}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: editingCommentText.trim() }),
+        }
+      );
+      if (res.ok) {
+        const result = await res.json();
+        setData((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            posts: prev.posts.map((p) =>
+              p.id === currentPost.id
+                ? {
+                    ...p,
+                    comments: (p.comments || []).map((c) =>
+                      c.id === commentId ? { ...c, ...result.comment } : c
+                    ),
+                  }
+                : p
+            ),
+          };
+        });
+        setEditingCommentId(null);
+        setEditingCommentText('');
+      }
+    } catch (err) {
+      console.error('Error al editar comentario:', err);
+    } finally {
+      setIsSavingCommentEdit(false);
+    }
+  };
 
   const handleSelectPost = (idx: number) => {
     if (!posts.length) return;
@@ -441,6 +549,13 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
       if (res.ok) {
         const result = await res.json();
         knownCommentIdsRef.current.add(result.comment.id);
+        setMyCommentIds((prev) => {
+          const next = Array.from(new Set([...prev, result.comment.id]));
+          try {
+            localStorage.setItem(`roma_my_comments_${token}`, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
 
         const updatedPosts = [...(data?.posts || [])];
         const targetPost = { ...updatedPosts[currentPostIndex] };
@@ -730,69 +845,54 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
       )}
 
       {/* ========================================================================= */}
-      {/* VISTA ESCRITORIO / PC: Contenedor amplio, elegante y adaptativo */}
+      {/* VISTA ESCRITORIO / PC: Diseño limpio estilo Apple / Emil Design Eng       */}
       {/* ========================================================================= */}
-      <div className="hidden lg:flex flex-1 flex-col w-full max-w-[1720px] 2xl:max-w-[1850px] mx-auto p-4 sm:p-6 lg:p-7">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 sm:p-7 shadow-xs flex-1 flex flex-col justify-between">
-          {/* Header Superior: POST 04 | Fecha de publicación: X | ESTADO EN ESPAÑOL */}
-          <div className="flex items-center justify-between pb-5 border-b border-slate-100 dark:border-slate-800/80 mb-6">
-            <div className="flex items-center gap-3.5 flex-wrap">
-              <span className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white uppercase">
-                {currentPost?.code || `POST ${String(currentPostIndex + 1).padStart(2, '0')}`}
+      <div className="hidden lg:flex flex-1 flex-col w-full max-w-[1720px] 2xl:max-w-[1850px] mx-auto p-4 sm:p-5 lg:p-6">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/90 ring-1 ring-black/5 dark:ring-white/10 rounded-2xl p-5 sm:p-6 shadow-[0_12px_36px_-16px_rgba(15,23,42,0.12)] flex-1 flex flex-col justify-between">
+          {/* Header Superior translúcido */}
+          <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-slate-800/80 mb-5">
+            <div className="flex items-center gap-3 flex-wrap min-w-0">
+              <span className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-slate-900 dark:text-white tabular-nums">
+                {currentPost?.code || `Post ${String(currentPostIndex + 1).padStart(2, '0')}`}
               </span>
 
-              {/* Badge de Fecha: "Fecha de publicación: [FECHA]" */}
+              {/* Badge de Fecha */}
               {currentPost?.scheduledDate && (
-                <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700/60 shadow-2xs">
-                  <Calendar className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-                  <span>
-                    Fecha de publicación:{' '}
-                    <strong className="font-extrabold text-slate-900 dark:text-white">
-                      {currentPost.scheduledDate}
-                    </strong>
-                  </span>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium bg-slate-100/90 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/60 tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span>{currentPost.scheduledDate}</span>
                 </div>
               )}
 
               {/* Badge de Estado en ESPAÑOL */}
               <span
-                className={`px-3.5 py-1 rounded-full text-xs font-black tracking-wider uppercase border ${statusBadgeClass}`}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${statusBadgeClass}`}
               >
-                {statusLabel.toUpperCase()}
+                {statusLabel}
               </span>
             </div>
 
-            {/* Acciones Header: Aprobación 1 clic, Notificaciones, Modo Claro/Oscuro y Buscador Rápido */}
-            <div className="flex items-center gap-2">
+            {/* Acciones Header */}
+            <div className="flex items-center gap-2 shrink-0">
               {currentPost && (
                 <div className="flex items-center gap-1.5 mr-1">
                   <button
                     type="button"
                     disabled={isUpdatingStatus}
                     onClick={() => handlePublicStatusChange('approved')}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-[transform,background-color] duration-150 active:scale-95 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                       currentPost.status === 'approved' || currentPost.status === 'client_approved'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                        : 'bg-emerald-50/80 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/60'
                     }`}
                     title="Aprobar esta publicación con 1 clic"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>
                       {currentPost.status === 'approved' || currentPost.status === 'client_approved'
                         ? 'Aprobado'
                         : 'Aprobar pieza'}
                     </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isUpdatingStatus}
-                    onClick={() => handlePublicStatusChange('review')}
-                    className="px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-[transform,background-color] duration-150 active:scale-95 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    title="Solicitar ajustes y escribir comentario"
-                  >
-                    <MessageSquareWarning className="w-3.5 h-3.5" />
-                    <span className="hidden xl:inline">Pedir cambios</span>
                   </button>
                 </div>
               )}
@@ -801,10 +901,10 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                 <button
                   type="button"
                   onClick={requestNotificationPermission}
-                  className="p-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 transition flex items-center gap-1.5 text-xs font-bold cursor-pointer"
+                  className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-[transform,background-color] duration-150 active:scale-[0.97] flex items-center gap-1.5 text-xs font-medium cursor-pointer"
                   title="Activar notificaciones en el navegador para nuevos comentarios"
                 >
-                  <Bell className="w-4 h-4" />
+                  <Bell className="w-4 h-4 shrink-0" />
                   <span className="hidden xl:inline">Activar avisos</span>
                 </button>
               )}
@@ -812,7 +912,7 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
               <button
                 type="button"
                 onClick={() => setIsDarkMode(!isDarkMode)}
-                className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                className="p-2 rounded-xl border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-[transform,background-color] duration-150 active:scale-[0.95] cursor-pointer"
                 title="Cambiar tema claro / oscuro"
               >
                 {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
@@ -822,10 +922,10 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
               <button
                 type="button"
                 onClick={() => setIsOffCanvasOpen(true)}
-                className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-2xs"
+                className="px-3 py-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-[transform,background-color] duration-150 active:scale-[0.97] flex items-center gap-1.5 text-xs font-medium cursor-pointer"
                 title="Abrir buscador y panel de posts"
               >
-                <LayoutGrid className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <LayoutGrid className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                 <span>Todos los posts</span>
               </button>
             </div>
@@ -833,22 +933,22 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
 
           {/* Grilla 3 Columnas: COPY | MULTIMEDIA (Ancha) | COMENTARIOS */}
           {currentPost ? (
-            <div className="grid grid-cols-12 gap-6 flex-1 items-stretch">
-              {/* COLUMNA 1: COPY DEL POST + IDEA CREATIVA (Columna 3 de 12) */}
-              <div className="col-span-3 flex flex-col gap-4">
+            <div className="grid grid-cols-12 gap-5 flex-1 items-stretch">
+              {/* COLUMNA 1: COPY DEL POST + IDEA CREATIVA */}
+              <div className="col-span-3 min-w-0 flex flex-col gap-4">
                 {/* Tarjeta Copy */}
-                <div className="bg-slate-50/60 dark:bg-slate-950/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 flex-1 flex flex-col">
+                <div className="bg-[#F7F8FA] dark:bg-slate-950/50 rounded-2xl border border-slate-200/75 dark:border-slate-800/80 p-4 flex-1 flex flex-col">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-slate-800 mb-3">
-                    <div className="flex items-center gap-2">
-                      <AlignLeft className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span className="text-emerald-700 dark:text-emerald-400 font-black text-xs uppercase tracking-wide">
-                        COPY DEL POST
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlignLeft className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="text-slate-800 dark:text-slate-100 font-semibold text-xs truncate">
+                        Copy del post
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleCopyText(currentPost.caption || currentPost.copy || '')}
-                      className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 rounded-lg transition border border-slate-200 dark:border-slate-700 cursor-pointer shadow-2xs"
+                      className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg transition-[transform,background-color] duration-150 active:scale-[0.96] border border-slate-200/80 dark:border-slate-700 cursor-pointer shrink-0"
                     >
                       {copiedCopy ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
                       <span>{copiedCopy ? 'Copiado' : 'Copiar'}</span>
@@ -857,35 +957,35 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
 
                   <div className="flex-1 overflow-y-auto max-h-[380px] text-xs sm:text-[13px] text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed select-text font-normal pr-1">
                     {currentPost.caption || currentPost.copy || (
-                      <span className="text-slate-400 italic">No hay copy registrado para esta publicación.</span>
+                      <span className="text-slate-400">No hay copy registrado para esta publicación.</span>
                     )}
                   </div>
                 </div>
 
                 {/* Tarjeta Idea / Referencia Creativa */}
-                <div className="bg-slate-50/60 dark:bg-slate-950/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5">
+                <div className="bg-[#F7F8FA] dark:bg-slate-950/50 rounded-2xl border border-slate-200/75 dark:border-slate-800/80 p-4">
                   <div className="flex items-center gap-2 pb-2.5 border-b border-slate-200/70 dark:border-slate-800 mb-2.5">
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span className="text-emerald-700 dark:text-emerald-400 font-black text-xs uppercase tracking-wide">
-                      IDEA / REFERENCIA CREATIVA
+                    <Sparkles className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="text-slate-800 dark:text-slate-100 font-semibold text-xs">
+                      Idea y referencia creativa
                     </span>
                   </div>
                   <div className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed max-h-36 overflow-y-auto select-text">
                     {currentPost.concept || currentPost.designerBrief || currentPost.notes || (
-                      <span className="text-slate-400 italic">Sin especificaciones creativas adicionales.</span>
+                      <span className="text-slate-400">Sin especificaciones creativas adicionales.</span>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* COLUMNA 2: MULTIMEDIA ANCHA (Columna 6 de 12) */}
-              <div className="col-span-6 bg-slate-50/60 dark:bg-slate-950/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 flex flex-col">
+              {/* COLUMNA 2: MULTIMEDIA ANCHA */}
+              <div className="col-span-6 min-w-0 bg-[#F7F8FA] dark:bg-slate-950/50 rounded-2xl border border-slate-200/75 dark:border-slate-800/80 p-4 flex flex-col">
                 {/* Header Multimedia & Clic para zoom */}
-                <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-slate-800 mb-3.5">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-slate-800 mb-3">
                   <div className="flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span className="text-emerald-700 dark:text-emerald-400 font-black text-xs uppercase tracking-wide">
-                      MULTIMEDIA
+                    <ImageIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="text-slate-800 dark:text-slate-100 font-semibold text-xs">
+                      Multimedia
                     </span>
                   </div>
                   {currentMediaUrl && (
@@ -895,42 +995,53 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                         setZoomImageUrl(currentMediaUrl);
                         setIsZoomOpen(true);
                       }}
-                      className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 transition cursor-pointer"
+                      className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 transition-colors duration-150 cursor-pointer"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
-                      <span>Clic para zoom</span>
+                      <span>Ver en grande</span>
                     </button>
                   )}
                 </div>
 
-                {/* Switcher: Referencia gráfica | Post Terminado */}
-                <div className="grid grid-cols-2 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl mb-3.5 text-xs font-bold">
+                {/* Segmented Control estilo Apple: Referencia gráfica | Post Terminado */}
+                <div className="grid grid-cols-2 p-1 bg-slate-200/70 dark:bg-slate-800/90 rounded-xl border border-slate-200/80 dark:border-slate-700/80 mb-3 text-xs font-medium">
                   <button
                     type="button"
                     onClick={() => setActiveMediaTab('ref')}
-                    className={`py-2 rounded-lg transition-all cursor-pointer ${
+                    className={`py-1.5 px-3 rounded-lg transition-[transform,background-color,color,box-shadow] duration-150 active:scale-[0.98] flex items-center justify-center gap-1.5 cursor-pointer ${
                       activeMediaTab === 'ref'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-black'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs ring-1 ring-black/5 dark:ring-white/10 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    Referencia gráfica
+                    <span>Referencia gráfica</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveMediaTab('final')}
-                    className={`py-2 rounded-lg transition-all cursor-pointer ${
-                      activeMediaTab === 'final'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-black'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    disabled={isFinalTabLocked}
+                    onClick={() => {
+                      if (!isFinalTabLocked) setActiveMediaTab('final');
+                    }}
+                    title={
+                      isFinalTabLocked
+                        ? 'Esta publicación aún se encuentra en etapa de Referencia'
+                        : 'Ver pieza final terminada'
+                    }
+                    className={`py-1.5 px-3 rounded-lg transition-[transform,background-color,color,box-shadow] duration-150 flex items-center justify-center gap-1.5 ${
+                      isFinalTabLocked
+                        ? 'text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+                        : activeMediaTab === 'final'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs ring-1 ring-black/5 dark:ring-white/10 font-semibold cursor-pointer active:scale-[0.98]'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer active:scale-[0.98]'
                     }`}
                   >
-                    Post Terminado
+                    {isFinalTabLocked && <Lock className="w-3 h-3 shrink-0" />}
+                    <span>Post Terminado</span>
                   </button>
                 </div>
 
                 {/* Visor de Arte/Video respetando proporciones reales */}
-                <div className="flex-1 flex items-center justify-center min-h-[440px] xl:min-h-[540px] bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2 sm:p-4 overflow-hidden">
+                <div className="flex-1 flex items-center justify-center min-h-[440px] xl:min-h-[540px] bg-white dark:bg-slate-900 rounded-xl border border-slate-200/75 dark:border-slate-800 p-2 sm:p-4 overflow-hidden">
                   <UniversalMediaEmbed
                     url={currentMediaUrl}
                     fileName={currentMediaName}
@@ -950,52 +1061,128 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                 </div>
               </div>
 
-              {/* COLUMNA 3: COMENTARIOS EN TIEMPO REAL (Columna 3 de 12) */}
-              <div className="col-span-3 bg-slate-50/60 dark:bg-slate-950/40 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 flex flex-col justify-between">
-                <div>
+              {/* COLUMNA 3: COMENTARIOS EN TIEMPO REAL */}
+              <div className="col-span-3 min-w-0 bg-[#F7F8FA] dark:bg-slate-950/50 rounded-2xl border border-slate-200/75 dark:border-slate-800/80 p-4 flex flex-col justify-between">
+                <div className="min-w-0">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-slate-800 mb-3">
-                    <div className="flex items-center gap-2">
-                      <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span className="text-emerald-700 dark:text-emerald-400 font-black text-xs uppercase tracking-wide">
-                        COMENTARIOS
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MessageSquare className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="text-slate-800 dark:text-slate-100 font-semibold text-xs truncate">
+                        Comentarios
                       </span>
                     </div>
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                      {comments.length} Mensajes
+                    <span className="text-[11px] font-mono tabular-nums font-medium px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 shrink-0">
+                      {comments.length}
                     </span>
                   </div>
 
-                  {/* Feed de Comentarios (Sincronizado en tiempo real) */}
+                  {/* Feed de Comentarios (Sincronizado en tiempo real + edición + estado Completado) */}
                   <div className="space-y-2.5 overflow-y-auto max-h-[380px] pr-1">
                     {comments.length === 0 ? (
                       <div className="py-14 flex flex-col items-center justify-center text-center text-slate-400">
-                        <MessageSquare className="w-9 h-9 stroke-1 mb-2 opacity-40" />
-                        <span className="text-xs">No hay comentarios registrados.</span>
+                        <MessageSquare className="w-8 h-8 stroke-1 mb-2 opacity-40" />
+                        <span className="text-xs">Sin comentarios aún.</span>
                       </div>
                     ) : (
                       comments.map((comm) => {
                         const { text: cleanText, attachedImg } = parseCommentText(comm.text);
+                        const canEdit = myCommentIds.includes(comm.id) && !comm.completed;
+                        const isEditingThis = editingCommentId === comm.id;
+
                         return (
                           <div
                             key={comm.id}
-                            className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-xs shadow-2xs"
+                            className={`p-3 rounded-xl border text-xs transition-colors duration-200 ${
+                              comm.completed
+                                ? 'bg-emerald-50/55 dark:bg-emerald-950/25 border-emerald-200/85 dark:border-emerald-800/70'
+                                : 'bg-white dark:bg-slate-900 border-slate-200/75 dark:border-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                            }`}
                           >
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="font-bold text-slate-900 dark:text-white">{comm.author}</span>
-                              <span className="text-[10px] text-slate-400">
-                                {comm.createdAt
-                                  ? new Date(comm.createdAt).toLocaleTimeString([], {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })
-                                  : ''}
-                              </span>
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                  {comm.author}
+                                </span>
+                                {comm.completed && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100/90 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-700/70 shrink-0">
+                                    <Check className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Completado</span>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {canEdit && !isEditingThis && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentId(comm.id);
+                                      setEditingCommentText(cleanText);
+                                    }}
+                                    title="Editar comentario"
+                                    className="p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors duration-150 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                                  {comm.createdAt
+                                    ? new Date(comm.createdAt).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })
+                                    : ''}
+                                </span>
+                              </div>
                             </div>
-                            {cleanText && (
-                              <p className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
-                                {renderCommentBody(cleanText)}
-                              </p>
+
+                            {isEditingThis ? (
+                              <div className="space-y-1.5">
+                                <textarea
+                                  rows={2}
+                                  value={editingCommentText}
+                                  onChange={(e) => setEditingCommentText(e.target.value)}
+                                  className="w-full text-xs p-2 rounded-lg border border-indigo-400 bg-white dark:bg-slate-800 text-slate-800 dark:text-white outline-none resize-none focus:ring-2 focus:ring-indigo-500/20"
+                                />
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentId(null);
+                                      setEditingCommentText('');
+                                    }}
+                                    className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    Cancelar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingCommentEdit || !editingCommentText.trim()}
+                                    onClick={() => handleSaveEditedComment(comm.id)}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {isSavingCommentEdit ? 'Guardando...' : 'Guardar'}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              cleanText && (
+                                <p
+                                  className={`whitespace-pre-wrap leading-relaxed ${
+                                    comm.completed
+                                      ? 'text-slate-500 dark:text-slate-400 line-through'
+                                      : 'text-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {renderCommentBody(cleanText)}
+                                  {comm.editedAt && (
+                                    <span className="ml-1.5 text-[10px] text-slate-400 no-underline inline-block">
+                                      (editado)
+                                    </span>
+                                  )}
+                                </p>
+                              )
                             )}
+
                             {attachedImg && (
                               <div className="mt-2">
                                 <img
@@ -1230,19 +1417,19 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
         </div>
 
         {/* Contenido según pestaña móvil activa */}
-        <div className="flex-1 p-4 pb-20">
+        <div className="flex-1 px-2 py-3 pb-20">
           {currentPost ? (
             <>
               {/* PESTAÑA MULTIMEDIA */}
               {mobileTab === 'media' && (
-                <div className="space-y-4">
-                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
+                <div className="space-y-3">
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-xs">
                     {/* Header Multimedia */}
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-3">
+                    <div className="flex items-center justify-between px-1 pb-2.5 border-b border-slate-100 dark:border-slate-800 mb-2.5">
                       <div className="flex items-center gap-2">
-                        <ImageIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        <span className="text-emerald-700 dark:text-emerald-400 font-black text-xs uppercase tracking-wide">
-                          MULTIMEDIA
+                        <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="text-slate-800 dark:text-slate-100 font-semibold text-xs">
+                          Multimedia
                         </span>
                       </div>
                       {currentMediaUrl && (
@@ -1252,49 +1439,56 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                             setZoomImageUrl(currentMediaUrl);
                             setIsZoomOpen(true);
                           }}
-                          className="flex items-center gap-1 text-xs text-slate-500 hover:text-indigo-600 dark:text-slate-400"
+                          className="flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-indigo-600 dark:text-slate-400"
                         >
                           <ZoomIn className="w-3.5 h-3.5" />
-                          <span>Clic para zoom</span>
+                          <span>Ver en grande</span>
                         </button>
                       )}
                     </div>
 
                     {/* Switcher Referencia | Post Terminado */}
-                    <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl mb-3 text-xs font-bold">
+                    <div className="grid grid-cols-2 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl mb-2.5 text-xs font-medium">
                       <button
                         type="button"
                         onClick={() => setActiveMediaTab('ref')}
-                        className={`py-2 rounded-lg transition-all ${
+                        className={`py-1.5 rounded-lg transition-[background-color,color,box-shadow] duration-150 ${
                           activeMediaTab === 'ref'
-                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-black'
-                            : 'text-slate-600 dark:text-slate-400'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-semibold'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         Referencia gráfica
                       </button>
                       <button
                         type="button"
-                        onClick={() => setActiveMediaTab('final')}
-                        className={`py-2 rounded-lg transition-all ${
-                          activeMediaTab === 'final'
-                            ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs font-black'
-                            : 'text-slate-600 dark:text-slate-400'
+                        disabled={isFinalTabLocked}
+                        onClick={() => {
+                          if (!isFinalTabLocked) setActiveMediaTab('final');
+                        }}
+                        className={`py-1.5 rounded-lg transition-[background-color,color,box-shadow] duration-150 flex items-center justify-center gap-1 ${
+                          isFinalTabLocked
+                            ? 'text-slate-400 dark:text-slate-500 opacity-70 cursor-not-allowed'
+                            : activeMediaTab === 'final'
+                            ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-semibold'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
-                        Post Terminado
+                        {isFinalTabLocked && <Lock className="w-3 h-3 shrink-0" />}
+                        <span>Post Terminado</span>
                       </button>
                     </div>
 
-                    {/* Visor de Arte Móvil respetando proporciones reales */}
-                    <div className="flex items-center justify-center min-h-[300px] bg-slate-50 dark:bg-slate-950/40 rounded-xl border border-slate-100 dark:border-slate-800 p-2 overflow-hidden">
+                    {/* Visor de Arte/Video Móvil a ancho completo sin márgenes excesivos */}
+                    <div className="w-full rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-950/60">
                       <UniversalMediaEmbed
                         url={currentMediaUrl}
                         fileName={currentMediaName}
                         formatHint={currentPost.format}
-                        maxHeightPx={440}
+                        maxHeightPx={760}
                         alt={currentPost.title}
-                        className="w-full"
+                        className="w-full rounded-xl"
+                        mediaClassName="w-full h-auto block rounded-xl"
                         seekToSeconds={seekToSeconds}
                         onTimestampComment={handleTimestampComment}
                         onClick={() => {
@@ -1307,35 +1501,24 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                     </div>
                   </div>
 
-                  {/* Acciones de aprobación móvil en 1 clic */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={isUpdatingStatus}
-                      onClick={() => handlePublicStatusChange('approved')}
-                      className={`py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 ${
-                        currentPost.status === 'approved' || currentPost.status === 'client_approved'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>
-                        {currentPost.status === 'approved' || currentPost.status === 'client_approved'
-                          ? 'Aprobado'
-                          : 'Aprobar pieza'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isUpdatingStatus}
-                      onClick={() => handlePublicStatusChange('review')}
-                      className="py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 transition active:scale-95 disabled:opacity-50"
-                    >
-                      <MessageSquareWarning className="w-4 h-4" />
-                      <span>Pedir cambios</span>
-                    </button>
-                  </div>
+                  {/* Acción de aprobación móvil en 1 clic */}
+                  <button
+                    type="button"
+                    disabled={isUpdatingStatus}
+                    onClick={() => handlePublicStatusChange('approved')}
+                    className={`w-full py-2.5 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-[transform,background-color] duration-150 active:scale-[0.98] disabled:opacity-50 ${
+                      currentPost.status === 'approved' || currentPost.status === 'client_approved'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {currentPost.status === 'approved' || currentPost.status === 'client_approved'
+                        ? 'Pieza aprobada'
+                        : 'Aprobar pieza'}
+                    </span>
+                  </button>
                 </div>
               )}
 
@@ -1408,26 +1591,99 @@ export const PublicWorkspaceMonthView: React.FC<PublicWorkspaceMonthViewProps> =
                     ) : (
                       comments.map((comm) => {
                         const { text: cleanText, attachedImg } = parseCommentText(comm.text);
+                        const canEdit = myCommentIds.includes(comm.id) && !comm.completed;
+                        const isEditingThis = editingCommentId === comm.id;
+
                         return (
                           <div
                             key={comm.id}
-                            className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 text-xs"
+                            className={`p-3 rounded-xl border text-xs transition-colors duration-200 ${
+                              comm.completed
+                                ? 'bg-emerald-50/55 dark:bg-emerald-950/25 border-emerald-200/85 dark:border-emerald-800/70'
+                                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700'
+                            }`}
                           >
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="font-bold text-slate-800 dark:text-white">{comm.author}</span>
-                              <span className="text-[10px] text-slate-400">
-                                {comm.createdAt
-                                  ? new Date(comm.createdAt).toLocaleTimeString([], {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })
-                                  : ''}
-                              </span>
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-semibold text-slate-800 dark:text-white truncate">{comm.author}</span>
+                                {comm.completed && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100/90 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-700/70 shrink-0">
+                                    <Check className="w-2.5 h-2.5 shrink-0" />
+                                    <span>Completado</span>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {canEdit && !isEditingThis && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentId(comm.id);
+                                      setEditingCommentText(cleanText);
+                                    }}
+                                    title="Editar comentario"
+                                    className="p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                                  {comm.createdAt
+                                    ? new Date(comm.createdAt).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })
+                                    : ''}
+                                </span>
+                              </div>
                             </div>
-                            {cleanText && (
-                              <p className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
-                                {renderCommentBody(cleanText)}
-                              </p>
+
+                            {isEditingThis ? (
+                              <div className="space-y-1.5 mt-1">
+                                <textarea
+                                  rows={2}
+                                  value={editingCommentText}
+                                  onChange={(e) => setEditingCommentText(e.target.value)}
+                                  className="w-full text-xs p-2 rounded-lg border border-indigo-400 bg-white dark:bg-slate-800 text-slate-800 dark:text-white outline-none resize-none"
+                                />
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCommentId(null);
+                                      setEditingCommentText('');
+                                    }}
+                                    className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 cursor-pointer"
+                                  >
+                                    Cancelar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingCommentEdit || !editingCommentText.trim()}
+                                    onClick={() => handleSaveEditedComment(comm.id)}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-600 text-white disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {isSavingCommentEdit ? 'Guardando...' : 'Guardar'}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              cleanText && (
+                                <p
+                                  className={`whitespace-pre-wrap ${
+                                    comm.completed
+                                      ? 'text-slate-500 dark:text-slate-400 line-through'
+                                      : 'text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {renderCommentBody(cleanText)}
+                                  {comm.editedAt && (
+                                    <span className="ml-1.5 text-[10px] text-slate-400 no-underline inline-block">
+                                      (editado)
+                                    </span>
+                                  )}
+                                </p>
+                              )
                             )}
                             {attachedImg && (
                               <div className="mt-2">

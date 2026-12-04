@@ -66,8 +66,8 @@ export const WorkspaceHubView: React.FC<WorkspaceHubViewProps> = ({
         </p>
       </div>
 
-      {/* Accesos Directos Responsivos (Regla Global: 4 cols laptop) */}
-      <div className="roma-grid-cards gap-3.5 sm:gap-4.5">
+      {/* Accesos Directos Responsivos (2 cols en móvil, 4 cols en laptop) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4.5">
         {/* SUBMÓDULO 1: REDES SOCIALES */}
         {canAccessSocial && (
           <button

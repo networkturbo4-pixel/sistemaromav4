@@ -678,29 +678,7 @@ export const WorkspaceModule: React.FC = () => {
       periodicity: 'Única vez',
       reminder: 'Ninguno',
       platforms: proj?.platforms?.length ? [proj.platforms[0]] : ['instagram'],
-      milestones: [
-        {
-          id: `m-1`,
-          stepNumber: 1,
-          title: 'Hito 1: Estructuración y Copys',
-          completed: false,
-          description: '',
-        },
-        {
-          id: `m-2`,
-          stepNumber: 2,
-          title: 'Hito 2: Diseño de Arte y Pieza Visual',
-          completed: false,
-          description: '',
-        },
-        {
-          id: `m-3`,
-          stepNumber: 3,
-          title: 'Hito 3: Aprobación Interna QA y Entrega al Cliente',
-          completed: false,
-          description: '',
-        },
-      ],
+      milestones: [],
       qaChecklist: {
         spelling: false,
         logoIdentity: false,

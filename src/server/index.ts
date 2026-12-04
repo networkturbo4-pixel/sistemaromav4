@@ -1431,6 +1431,27 @@ app.get('/api/public/payment-notes/:token', async (req: Request, res: Response) 
   }
 });
 
+const enrichPublicPost = (p: any) => {
+  const milestones = Array.isArray(p.milestones) ? p.milestones : [];
+  const milestoneByCommentId = new Map<string, any>();
+  milestones.forEach((m: any) => {
+    if (m.commentId) milestoneByCommentId.set(m.commentId, m);
+  });
+  const enrichedComments = (p.comments || []).map((c: any) => ({
+    ...c,
+    completed: Boolean(milestoneByCommentId.get(c.id)?.completed),
+  }));
+  const hasPendingReferenceMilestones = milestones.some(
+    (m: any) => m.section === 'reference' && !m.completed
+  );
+  return {
+    ...p,
+    comments: enrichedComments,
+    activeMediaStage: p.activeMediaStage || (p.finalArtMediaUrl ? 'final_art' : 'reference'),
+    hasPendingReferenceMilestones,
+  };
+};
+
 // Endpoint público para vista de mes / grilla de contenidos de Workspace (con soporte de PIN opcional)
 app.get('/api/public/workspace/months/:token', async (req: Request, res: Response) => {
   try {
@@ -1438,7 +1459,10 @@ app.get('/api/public/workspace/months/:token', async (req: Request, res: Respons
     if (!result) {
       return res.status(404).json({ error: 'Grilla de contenidos no encontrada o enlace vencido' });
     }
-    res.json(result);
+    res.json({
+      ...result,
+      posts: (result.posts || []).map(enrichPublicPost),
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -1474,12 +1498,51 @@ app.post('/api/public/workspace/months/:token/posts/:postId/comments', async (re
     };
 
     const updatedComments = [...(post.comments || []), newComment];
+
+    // Crear también un hito resaltado de tipo comentario del cliente para el modal de edición
+    const rawText = newComment.text;
+    const imgMatch = rawText.match(/\n?\[Imagen Adjunta\]:\s*(\S+)/);
+    const cleanCommentText = imgMatch
+      ? rawText.replace(/\n?\[Imagen Adjunta\]:\s*\S+/, '').trim()
+      : rawText;
+    const attachedImgUrl = imgMatch ? imgMatch[1] : null;
+    const targetSection: 'reference' | 'final_art' = post.finalArtMediaUrl
+      ? 'final_art'
+      : 'reference';
+    const existingMilestones = Array.isArray(post.milestones) ? post.milestones : [];
+    const sectionCount = existingMilestones.filter((m) =>
+      targetSection === 'reference'
+        ? m.section === 'reference'
+        : m.section === 'final_art' || !m.section
+    ).length;
+
+    const newCommentMilestone = {
+      id: `m-comm-${newComment.id}`,
+      stepNumber: sectionCount + 1,
+      title: `Comentario de ${newComment.author}`,
+      completed: false,
+      description: cleanCommentText || 'Observación enviada desde la vista pública',
+      section: targetSection,
+      source: 'client_comment' as const,
+      commentId: newComment.id,
+      author: newComment.author,
+      createdAt: newComment.createdAt,
+      attachments: attachedImgUrl
+        ? [{ name: 'Captura del cliente', url: attachedImgUrl }]
+        : [],
+    };
+    const updatedMilestones = [...existingMilestones, newCommentMilestone];
+
     const tenantId = post.tenantId || monthData.month.tenantId;
-    const updatedPost = await db.updateWorkspacePost(post.id, tenantId, { comments: updatedComments });
+    const updatedPost = await db.updateWorkspacePost(post.id, tenantId, {
+      comments: updatedComments,
+      milestones: updatedMilestones,
+    });
     if (!updatedPost) {
       const pIdx = (db as any).localState?.workspacePosts?.findIndex((p: any) => p.id === post.id);
       if (pIdx !== -1 && pIdx !== undefined) {
         (db as any).localState.workspacePosts[pIdx].comments = updatedComments;
+        (db as any).localState.workspacePosts[pIdx].milestones = updatedMilestones;
         (db as any).saveLocalState();
       }
     }
@@ -1502,6 +1565,73 @@ app.post('/api/public/workspace/months/:token/posts/:postId/comments', async (re
   }
 });
 
+// Endpoint público para editar un comentario enviado por el cliente
+app.put('/api/public/workspace/months/:token/posts/:postId/comments/:commentId', async (req: Request, res: Response) => {
+  try {
+    const token = req.params.token as string;
+    const postId = req.params.postId as string;
+    const commentId = req.params.commentId as string;
+    const { text } = req.body as { text?: string };
+
+    if (!text || !text.trim()) {
+      return res.status(400).json({ error: 'El comentario no puede estar vacío.' });
+    }
+
+    const monthData = await db.getWorkspaceMonthByPublicToken(token);
+    if (!monthData) {
+      return res.status(404).json({ error: 'Grilla no encontrada' });
+    }
+
+    const post = monthData.posts.find((p) => p.id === postId);
+    if (!post) {
+      return res.status(404).json({ error: 'Publicación no encontrada' });
+    }
+
+    const existingComments = Array.isArray(post.comments) ? post.comments : [];
+    const targetComment = existingComments.find((c) => c.id === commentId);
+    if (!targetComment) {
+      return res.status(404).json({ error: 'Comentario no encontrado' });
+    }
+
+    // Preservar imagen adjunta si el comentario original tenía una
+    const origImgMatch = targetComment.text?.match(/\n?\[Imagen Adjunta\]:\s*(\S+)/);
+    const preservedImg = origImgMatch ? origImgMatch[0] : '';
+    const nextFullText = preservedImg && !text.includes('[Imagen Adjunta]:')
+      ? `${text.trim()}${preservedImg}`
+      : text.trim();
+    const editedAt = new Date().toISOString();
+
+    const updatedComments = existingComments.map((c) =>
+      c.id === commentId ? { ...c, text: nextFullText, editedAt } : c
+    );
+
+    // Sincronizar también el hito vinculado a este comentario
+    const existingMilestones = Array.isArray(post.milestones) ? post.milestones : [];
+    const updatedMilestones = existingMilestones.map((m) =>
+      m.commentId === commentId ? { ...m, description: text.trim() } : m
+    );
+
+    const tenantId = post.tenantId || monthData.month.tenantId;
+    const updatedPost = await db.updateWorkspacePost(post.id, tenantId, {
+      comments: updatedComments,
+      milestones: updatedMilestones,
+    });
+    if (!updatedPost) {
+      const pIdx = (db as any).localState?.workspacePosts?.findIndex((p: any) => p.id === post.id);
+      if (pIdx !== -1 && pIdx !== undefined) {
+        (db as any).localState.workspacePosts[pIdx].comments = updatedComments;
+        (db as any).localState.workspacePosts[pIdx].milestones = updatedMilestones;
+        (db as any).saveLocalState();
+      }
+    }
+
+    const updatedComment = updatedComments.find((c) => c.id === commentId);
+    res.json({ success: true, comment: updatedComment });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 // Endpoint público ligero para polling de comentarios y estados (sin re-descargar todo el mes)
 app.get('/api/public/workspace/months/:token/comments', async (req: Request, res: Response) => {
   try {
@@ -1511,11 +1641,16 @@ app.get('/api/public/workspace/months/:token/comments', async (req: Request, res
       return res.status(404).json({ error: 'Grilla no encontrada' });
     }
     res.json({
-      posts: monthData.posts.map((p) => ({
-        id: p.id,
-        status: p.status,
-        comments: p.comments || [],
-      })),
+      posts: monthData.posts.map((p) => {
+        const enriched = enrichPublicPost(p);
+        return {
+          id: enriched.id,
+          status: enriched.status,
+          activeMediaStage: enriched.activeMediaStage,
+          hasPendingReferenceMilestones: enriched.hasPendingReferenceMilestones,
+          comments: enriched.comments,
+        };
+      }),
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

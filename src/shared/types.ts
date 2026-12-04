@@ -783,12 +783,19 @@ export interface PostMilestone {
   title: string;
   completed: boolean;
   description: string;
+  section?: 'reference' | 'final_art';
+  source?: 'manual' | 'client_comment';
+  commentId?: string;
+  author?: string;
+  createdAt?: string;
   attachments?: Array<{ name: string; url: string; driveFileId?: string }>;
 }
 
 export interface PostComment {
   id: string;
   tab: 'idea' | 'design';
+  completed?: boolean;
+  editedAt?: string;
   author: string;
   avatar?: string;
   text: string;
@@ -845,6 +852,14 @@ export interface WorkspacePost {
   finalArtMediaName?: string;
   finalArtDriveId?: string;
   finalArtExternalLink?: string;
+  activeMediaStage?: 'reference' | 'final_art';
+  finalArtCards?: Array<{
+    id: string;
+    title: string;
+    description: string;
+    mediaUrl: string;
+    mediaName?: string;
+  }>;
   // Control de Calidad Visual
   qaChecklist?: PostQAChecklist;
   // Hitos & Avances de Diseño

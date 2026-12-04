@@ -51,10 +51,12 @@ const PostGridCardImage: React.FC<PostGridCardImageProps> = ({
 }) => {
   const [hasError, setHasError] = useState(false);
   const [fallbackToThumb, setFallbackToThumb] = useState(false);
+  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
 
   const driveId = extractDriveStreamId(src);
   const isVideo = isLikelyVideoMedia(src, fileName, format);
   const thumbUrl = driveId ? `/api/drive/thumbnail/${encodeURIComponent(driveId)}?size=640` : null;
+  const videoStreamUrl = driveId ? `/api/drive/stream/${encodeURIComponent(driveId)}` : src;
 
   if (!src || hasError) {
     return (
@@ -72,17 +74,53 @@ const PostGridCardImage: React.FC<PostGridCardImageProps> = ({
     );
   }
 
-  // Para videos de Drive o imágenes que fallan porque en realidad son videos de Drive, usar miniatura rápida
+  // Reproducción inline de video (Drive o directo) al hacer clic en Play
+  if ((isVideo || fallbackToThumb) && isPlayingVideo && videoStreamUrl) {
+    return (
+      <div
+        className="relative w-full h-full bg-black flex items-center justify-center"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <video
+          src={videoStreamUrl}
+          controls
+          autoPlay
+          playsInline
+          onError={() => {
+            setIsPlayingVideo(false);
+            setHasError(true);
+          }}
+          className="w-full h-full object-contain"
+        />
+      </div>
+    );
+  }
+
+  // Para videos de Drive o imágenes que fallan porque en realidad son videos de Drive, usar miniatura + botón Play
   if ((isVideo || fallbackToThumb) && thumbUrl) {
     return (
-      <div className="relative w-full h-full bg-neutral-950">
+      <div className="relative w-full h-full bg-neutral-950 flex items-center justify-center">
         <img
           src={thumbUrl}
           alt={alt}
           onError={() => setHasError(true)}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+          className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
         />
-        <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 text-white text-[10px] font-bold flex items-center gap-1">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsPlayingVideo(true);
+          }}
+          title="Reproducir video"
+          aria-label="Reproducir video"
+          className="absolute inset-0 flex items-center justify-center bg-black/20 hover:bg-black/35 transition-colors duration-150 cursor-pointer"
+        >
+          <span className="w-12 h-12 rounded-full bg-black/70 backdrop-blur-md border border-white/25 text-white flex items-center justify-center shadow-lg transition-transform duration-150 hover:scale-105 active:scale-95">
+            <PlayCircle className="w-6 h-6" />
+          </span>
+        </button>
+        <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 text-white text-[10px] font-semibold flex items-center gap-1">
           <PlayCircle className="w-3 h-3" />
           <span>Video</span>
         </div>
@@ -93,16 +131,30 @@ const PostGridCardImage: React.FC<PostGridCardImageProps> = ({
   // Para videos directos (.mp4/.webm/.mov) sin Drive ID
   if (isVideo && !driveId) {
     return (
-      <div className="relative w-full h-full bg-neutral-950">
+      <div className="relative w-full h-full bg-neutral-950 flex items-center justify-center">
         <video
           src={src}
           muted
           playsInline
           preload="metadata"
           onError={() => setHasError(true)}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-contain"
         />
-        <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 text-white text-[10px] font-bold flex items-center gap-1">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsPlayingVideo(true);
+          }}
+          title="Reproducir video"
+          aria-label="Reproducir video"
+          className="absolute inset-0 flex items-center justify-center bg-black/20 hover:bg-black/35 transition-colors duration-150 cursor-pointer"
+        >
+          <span className="w-12 h-12 rounded-full bg-black/70 backdrop-blur-md border border-white/25 text-white flex items-center justify-center shadow-lg transition-transform duration-150 hover:scale-105 active:scale-95">
+            <PlayCircle className="w-6 h-6" />
+          </span>
+        </button>
+        <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 text-white text-[10px] font-semibold flex items-center gap-1">
           <PlayCircle className="w-3 h-3" />
           <span>Video</span>
         </div>
@@ -121,7 +173,7 @@ const PostGridCardImage: React.FC<PostGridCardImageProps> = ({
           setHasError(true);
         }
       }}
-      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
     />
   );
 };
@@ -536,8 +588,8 @@ export const SocialPostsGridView: React.FC<SocialPostsGridViewProps> = ({
                     </div>
                   </div>
 
-                  {/* 2. Área de Imagen / Multimedia limpia (sin badge duplicado encima del arte) */}
-                  <div className="relative w-full h-44 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 my-3 flex items-center justify-center">
+                  {/* 2. Área de Imagen / Video uniforme (sin recortar y sin desordenar el grid) */}
+                  <div className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden bg-slate-100/80 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 my-3 flex items-center justify-center">
                     <PostGridCardImage
                       src={displayImg}
                       fileName={displayMediaName}
